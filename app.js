@@ -1,0 +1,466 @@
+import {
+    COEFFICIENTS, DEFAULT_DISTURBANCES, DISTURBANCES, EQUATIONS, FIXED_FUNCTIONS,
+    INDICATORS, PRESETS, createCoefficients, defaultCoefficients, disturbancesAt, simulate
+} from './model.js';
+import { COLORS, drawLineChart, drawRadar, nearestIndex } from './charts.js';
+
+const byId = id => document.getElementById(id);
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+const standardFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 5 });
+const deltaFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 5, signDisplay: 'exceptZero' });
+const timeFormat = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 12 });
+const subscript = number => String(number).replace(/\d/g, digit => '₀₁₂₃₄₅₆₇₈₉'[Number(digit)]);
+const symbol = (name, id) => name + subscript(id);
+const make = (tag, content, className) => {
+    const element = document.createElement(tag);
+    if (content !== undefined) element.textContent = content;
+    if (className) element.className = className;
+    return element;
+};
+
+const dynamics = {
+    canvas: byId('dynamics-chart'), readout: byId('dynamics-readout'), cursor: null, labelSeries: true
+};
+const LINE_PATTERNS = [[], [6, 3], [2, 3], [8, 3, 2, 3]];
+const disturbances = {
+    canvas: byId('disturbance-chart'), readout: byId('disturbance-readout'), cursor: null, range: [0, 1]
+};
+const stateCanvas = byId('state-chart');
+const stateSlider = byId('state-index');
+const selected = new Set([0, 1, 3, 4]);
+const coefficientTable = byId('coefficient-rows');
+const equationSelect = byId('equation-select');
+let coefficients = createCoefficients();
+let result = null;
+let stateIndex = 0;
+
+function numberInput(value, label, min, max) {
+    const input = make('input');
+    input.type = 'number';
+    input.step = 'any';
+    input.value = Number.isFinite(value) ? String(value) : '';
+    input.setAttribute('aria-label', label);
+    if (min !== undefined) input.min = String(min);
+    if (max !== undefined) input.max = String(max);
+    return input;
+}
+
+function rowHeading(tag, label) {
+    const cell = make('th');
+    cell.scope = 'row';
+    cell.append(make('span', tag, 'symbol'), label);
+    return cell;
+}
+
+function inputCell(input) {
+    const cell = make('td');
+    cell.append(input);
+    return cell;
+}
+
+function option(value, text) {
+    const item = make('option', text);
+    item.value = value;
+    return item;
+}
+
+function legendEntry(text, color) {
+    const swatch = make('i', '', 'swatch');
+    swatch.style.backgroundColor = color;
+    swatch.setAttribute('aria-hidden', 'true');
+    const entry = make('span');
+    entry.append(swatch, text);
+    return entry;
+}
+
+function status(text, kind = '') {
+    byId('run-status').textContent = text;
+    byId('run-status').dataset.kind = kind;
+}
+
+function markChanged() {
+    status(result ? 'Параметры изменены. Нужен пересчёт.' : 'Готово к расчёту.', 'warning');
+}
+
+function renderInitialInputs() {
+    const rows = INDICATORS.map(({ id, description }, index) => {
+        const name = symbol('X', id);
+        const row = make('tr');
+        const initial = numberInput(PRESETS[0].initial[index], `Начальное значение ${name}`, 0, 1);
+        const normalizer = numberInput(1, `Нормировка ${name}`, 0);
+        initial.addEventListener('input', () => { byId('preset').value = 'custom'; });
+        row.append(rowHeading(name, description), inputCell(initial), inputCell(normalizer));
+        byId('initial-rows').append(row);
+        return { initial, normalizer };
+    });
+    const choice = byId('preset');
+    PRESETS.forEach(({ name }, index) => choice.append(option(index, `Демо · ${name}`)));
+    choice.value = '0';
+    choice.addEventListener('change', () => {
+        const preset = PRESETS[Number(choice.value)];
+        rows.forEach(({ initial }, index) => { initial.value = preset.initial[index]; });
+        markChanged();
+    });
+    return rows;
+}
+
+function renderDisturbanceInputs() {
+    return DISTURBANCES.map((description, index) => {
+        const name = symbol('ζ', index + 1);
+        const row = make('tr');
+        const endpoints = DEFAULT_DISTURBANCES[index].map((value, endpoint) =>
+            numberInput(value, `${name} при ${endpoint === 0 ? 't₀' : 't₁'}`, 0, 1));
+        row.append(rowHeading(name, description), ...endpoints.map(inputCell));
+        byId('disturbance-rows').append(row);
+        byId('disturbance-legend').append(legendEntry(name, COLORS[index]));
+        return endpoints;
+    });
+}
+
+const initialInputs = renderInitialInputs();
+const disturbanceInputs = renderDisturbanceInputs();
+
+function factorsOf(equation) {
+    return [...equation.gain.factors, ...equation.losses.flatMap(term => term.factors)];
+}
+
+function formatTerm({ factors, disturbances: indices }) {
+    const functions = factors.map(({ id, variable }) => `${symbol('f', id)}(${symbol('X', variable)})`);
+    const terms = indices.map(id => symbol('ζ', id));
+    if (terms.length) {
+        const sum = terms.join(' + ');
+        functions.push(terms.length > 1 ? `(${sum})` : sum);
+    }
+    return functions.join(' · ');
+}
+
+function formula(equation) {
+    const { id, gain, losses, normalizeLoss } = equation;
+    const positive = formatTerm(gain);
+    const negative = losses.map(formatTerm).join(' − ');
+    const numerator = normalizeLoss ? `[${positive} − ${negative}]` : positive;
+    const tail = normalizeLoss ? '' : ` − ${negative}`;
+    return `d${symbol('X', id)}/dt = (1 / max ${symbol('X', id)}*) · ${numerator}${tail}`;
+}
+
+const EQUATION_NOTES = new Map([
+    [7, 'Коэффициенты f₇₆–f₇₈ общие с X₈.'],
+    [8, 'Коэффициенты f₇₆–f₇₈ общие с X₇.']
+]);
+
+function renderEquation() {
+    const equation = EQUATIONS[Number(equationSelect.value) - 1];
+    byId('equation-text').textContent = formula(equation);
+    const note = byId('equation-note');
+    note.textContent = EQUATION_NOTES.get(equation.id) ?? '';
+    note.hidden = !note.textContent;
+    const rows = factorsOf(equation).map(({ id, variable }) => {
+        const row = make('tr');
+        const name = `${symbol('f', id)}(${symbol('X', variable)})`;
+        row.append(rowHeading(name, FIXED_FUNCTIONS.has(id) ? ' = 1' : ''));
+        coefficients[id].forEach((value, index) => {
+            const input = numberInput(value, `Коэффициент степени ${COEFFICIENTS[index]} для ${name}`);
+            input.readOnly = FIXED_FUNCTIONS.has(id);
+            input.addEventListener('input', () => {
+                coefficients[id][index] = input.valueAsNumber;
+                markChanged();
+            });
+            row.append(inputCell(input));
+        });
+        return row;
+    });
+    coefficientTable.replaceChildren(...rows);
+}
+
+function exploreCoefficients(action) {
+    action();
+    renderEquation();
+    markChanged();
+}
+
+function configureEquations() {
+    INDICATORS.forEach(({ id, short }) => equationSelect.append(option(id, `${symbol('X', id)} · ${short}`)));
+    equationSelect.addEventListener('change', renderEquation);
+    byId('reset-equation').addEventListener('click', () => exploreCoefficients(() => {
+        factorsOf(EQUATIONS[Number(equationSelect.value) - 1]).forEach(({ id }) => {
+            coefficients[id] = defaultCoefficients(id);
+        });
+    }));
+    byId('reset-coefficients').addEventListener('click', () => exploreCoefficients(() => {
+        coefficients = createCoefficients();
+    }));
+    byId('randomize-coefficients').addEventListener('click', () => exploreCoefficients(() => {
+        coefficients = coefficients.map((row, id) => {
+            if (id === 0 || FIXED_FUNCTIONS.has(id)) return row;
+            const slope = Math.round(Math.random() * 20) / 100;
+            const constant = Math.round((0.33 + Math.random() * 0.12) * 100) / 100;
+            return [0, 0, slope, constant];
+        });
+    }));
+    renderEquation();
+}
+
+function renderLine(graph) {
+    if (!graph.data) return;
+    const { times, series } = graph.data;
+    graph.bounds = drawLineChart(graph.canvas, times, series, {
+        cursor: graph.cursor, fixedRange: graph.range, labelSeries: graph.labelSeries
+    });
+    graph.readout.textContent = graph.cursor === null ? '' : [
+        `t = ${timeFormat.format(times[graph.cursor])}`,
+        ...series.map(({ label, values }) => `${label}: ${standardFormat.format(values[graph.cursor])}`)
+    ].join('   ·   ');
+}
+
+function connectLine(graph) {
+    graph.canvas.addEventListener('pointermove', event => {
+        if (!graph.bounds) return;
+        const { times } = graph.data;
+        const { left, right } = graph.bounds;
+        if (event.offsetX < left || event.offsetX > right) {
+            if (graph.cursor !== null) {
+                graph.cursor = null;
+                renderLine(graph);
+            }
+            return;
+        }
+        const fraction = Math.max(0, Math.min(1, (event.offsetX - left) / (right - left)));
+        const nearest = nearestIndex(times, times[0] + fraction * (times.at(-1) - times[0]));
+        if (nearest === graph.cursor) return;
+        graph.cursor = nearest;
+        renderLine(graph);
+    });
+    graph.canvas.addEventListener('pointerleave', () => {
+        graph.cursor = null;
+        renderLine(graph);
+    });
+}
+
+function refreshDynamics() {
+    if (!result) return;
+    dynamics.cursor = null;
+    dynamics.data = {
+        times: result.times,
+        series: INDICATORS.flatMap(({ id }, index) => selected.has(index) ? [{
+            label: symbol('X', id), color: COLORS[index], dash: LINE_PATTERNS[index % LINE_PATTERNS.length],
+            values: result.states.map(row => row[index])
+        }] : [])
+    };
+    renderLine(dynamics);
+}
+
+function refreshDisturbances() {
+    const start = byId('start').valueAsNumber;
+    const end = byId('end').valueAsNumber;
+    disturbances.cursor = null;
+    const profiles = disturbanceInputs.map(inputs => inputs.map(input => input.valueAsNumber));
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start ||
+        profiles.flat().some(value => !Number.isFinite(value) || value < 0 || value > 1)) {
+        disturbances.data = null;
+        disturbances.canvas.width = disturbances.canvas.width;
+        disturbances.readout.textContent = 'Для графика укажите корректный интервал и значения от 0 до 1.';
+        return;
+    }
+    const fractions = Array.from({ length: 101 }, (_, index) => index / 100);
+    const samples = fractions.map(fraction => disturbancesAt(profiles, fraction));
+    disturbances.data = {
+        times: fractions.map(fraction => start + (end - start) * fraction),
+        series: DISTURBANCES.map((description, index) => ({
+            label: symbol('ζ', index + 1), color: COLORS[index], values: samples.map(sample => sample[index])
+        }))
+    };
+    renderLine(disturbances);
+}
+
+function configureSeries() {
+    const list = byId('series-list');
+    const toggle = byId('toggle-series');
+    const update = () => {
+        toggle.textContent = selected.size === INDICATORS.length ? 'Снять выбор' : 'Выбрать все';
+        refreshDynamics();
+    };
+    const checks = INDICATORS.map(({ id, short }, index) => {
+        const input = make('input');
+        input.type = 'checkbox';
+        input.checked = selected.has(index);
+        const label = make('label');
+        label.append(input, legendEntry(`${symbol('X', id)} · ${short}`, COLORS[index]));
+        list.append(label);
+        input.addEventListener('change', () => {
+            if (input.checked) selected.add(index);
+            else selected.delete(index);
+            update();
+        });
+        return input;
+    });
+    toggle.addEventListener('click', () => {
+        const checkAll = selected.size !== INDICATORS.length;
+        selected.clear();
+        checks.forEach((input, index) => {
+            input.checked = checkAll;
+            if (checkAll) selected.add(index);
+        });
+        update();
+    });
+}
+
+const stateSeries = [
+    { title: 'Текущее', color: '#5744c4', fill: '#5744c428' },
+    { title: 'Начальное', color: '#187763', dash: [4, 3] },
+    { title: 'Нормировка', color: '#996017', dash: [7, 4] }
+];
+byId('state-legend').append(...stateSeries.map(({ title, color }) => legendEntry(title, color)));
+
+function renderRadar() {
+    if (!result) return;
+    const values = [result.states[stateIndex], result.states[0], result.normalizers];
+    const series = stateSeries.map((style, index) => ({ ...style, values: values[index] }));
+    drawRadar(stateCanvas, INDICATORS.map(({ id }) => symbol('X', id)), series);
+}
+
+function renderState() {
+    const current = result.states[stateIndex];
+    const initial = result.states[0];
+    const timeLabel = timeFormat.format(result.times[stateIndex]);
+    byId('state-time').textContent = `t = ${timeLabel}`;
+    stateSlider.value = stateIndex;
+    stateSlider.setAttribute('aria-valuetext', `t = ${timeLabel}`);
+    for (const button of byId('time-points').children) {
+        button.setAttribute('aria-pressed', Number(button.dataset.index) === stateIndex);
+    }
+    const rows = INDICATORS.map(({ id, short }, index) => {
+        const row = make('tr');
+        row.append(rowHeading(symbol('X', id), short),
+            make('td', standardFormat.format(initial[index])),
+            make('td', standardFormat.format(current[index])),
+            make('td', deltaFormat.format(current[index] - initial[index])));
+        return row;
+    });
+    byId('state-rows').replaceChildren(...rows);
+    renderRadar();
+}
+
+function configureState() {
+    const { times } = result;
+    stateIndex = 0;
+    stateSlider.max = times.length - 1;
+    stateSlider.disabled = false;
+    const indices = new Set([0, 0.25, 0.5, 0.75, 1].map(fraction =>
+        nearestIndex(times, times[0] + fraction * (times.at(-1) - times[0]))));
+    const buttons = [...indices].map(index => {
+        const button = make('button', timeFormat.format(times[index]), 'secondary-button');
+        button.type = 'button';
+        button.dataset.index = index;
+        button.addEventListener('click', () => {
+            stateIndex = index;
+            renderState();
+        });
+        return button;
+    });
+    byId('time-points').replaceChildren(...buttons);
+    renderState();
+}
+
+function activateTab(target, focus = false) {
+    tabs.forEach(tab => {
+        const active = tab === target;
+        tab.setAttribute('aria-selected', active);
+        tab.tabIndex = active ? 0 : -1;
+        byId(tab.getAttribute('aria-controls')).hidden = !active;
+    });
+    if (focus) target.focus();
+}
+
+function configureTabs() {
+    tabs.forEach((tab, index) => {
+        tab.addEventListener('click', () => activateTab(tab));
+        tab.addEventListener('keydown', event => {
+            const moveTo = {
+                ArrowRight: (index + 1) % tabs.length,
+                ArrowLeft: (index + tabs.length - 1) % tabs.length,
+                Home: 0,
+                End: tabs.length - 1
+            }[event.key];
+            if (moveTo === undefined) return;
+            event.preventDefault();
+            activateTab(tabs[moveTo], true);
+        });
+    });
+}
+
+function readOptions() {
+    return {
+        start: byId('start').valueAsNumber, end: byId('end').valueAsNumber, outputStep: Number(byId('step').value),
+        initial: initialInputs.map(({ initial }) => initial.valueAsNumber),
+        normalizers: initialInputs.map(({ normalizer }) => normalizer.valueAsNumber),
+        disturbanceProfiles: disturbanceInputs.map(inputs => inputs.map(input => input.valueAsNumber)),
+        coefficients
+    };
+}
+
+function showResult() {
+    const outside = INDICATORS.filter(({ id }) => result.states.some(row => row[id - 1] < 0 || row[id - 1] > 1));
+    const finalEfficiency = standardFormat.format(result.states.at(-1)[0]);
+    const summary = `Расчёт готов. X₁(t₁) = ${finalEfficiency}.`;
+    if (outside.length) {
+        const labels = outside.map(({ id }) => symbol('X', id)).join(', ');
+        status(`${summary} Выход за [0, 1]: ${labels}.`, 'warning');
+    } else {
+        status(summary, 'success');
+    }
+}
+
+async function runSimulation(openDynamics = false) {
+    const button = byId('run');
+    button.disabled = true;
+    status('Расчёт…');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    try {
+        result = simulate(readOptions());
+        refreshDynamics();
+        configureState();
+        if (openDynamics) activateTab(byId('dynamics-tab'), true);
+        showResult();
+    } catch (error) {
+        status(`${error.message}${result ? ' Динамика и состояние показывают предыдущий расчёт.' : ''}`, 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
+
+function configureInputs() {
+    byId('parameters').addEventListener('input', markChanged);
+    byId('disturbance-rows').addEventListener('input', () => {
+        markChanged();
+        refreshDisturbances();
+    });
+    ['start', 'end'].forEach(id => byId(id).addEventListener('input', refreshDisturbances));
+    byId('reset-disturbances').addEventListener('click', () => {
+        disturbanceInputs.forEach((inputs, index) => {
+            inputs.forEach((input, endpoint) => { input.value = DEFAULT_DISTURBANCES[index][endpoint]; });
+        });
+        markChanged();
+        refreshDisturbances();
+    });
+    stateSlider.addEventListener('input', () => {
+        stateIndex = Number(stateSlider.value);
+        renderState();
+    });
+    byId('run').addEventListener('click', () => runSimulation(true));
+}
+
+configureEquations();
+configureSeries();
+configureTabs();
+configureInputs();
+for (const graph of [dynamics, disturbances]) connectLine(graph);
+const resize = new ResizeObserver(entries => {
+    for (const { target } of entries) {
+        if (target === dynamics.canvas.parentElement) renderLine(dynamics);
+        if (target === disturbances.canvas.parentElement) renderLine(disturbances);
+        if (target === stateCanvas.parentElement) renderRadar();
+    }
+});
+for (const canvas of [dynamics.canvas, disturbances.canvas, stateCanvas]) resize.observe(canvas.parentElement);
+refreshDisturbances();
+runSimulation();

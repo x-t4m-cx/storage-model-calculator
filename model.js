@@ -1,0 +1,204 @@
+export const INDICATORS = [
+    ['Эффективность хранилища', 'Эффективность функционирования хранилища данных'],
+    ['Качество ПО', 'Качество программного обеспечения'],
+    ['Корректность ПО', 'Корректность программного обеспечения'],
+    ['Надёжность ПО', 'Надёжность программного обеспечения'],
+    ['Доступность ПО', 'Доступность программного обеспечения'],
+    ['Интенсивное использование', 'Возможность интенсивного использования ПО'],
+    ['Прослеживаемость ПО', 'Прослеживаемость программного обеспечения'],
+    ['Функциональная полнота', 'Функциональная полнота программного обеспечения'],
+    ['Последовательность работ', 'Обеспечение требуемой последовательности работ при проектировании хранилища'],
+    ['Практичность ПО', 'Практичность программного обеспечения'],
+    ['Устойчивость к ошибкам', 'Устойчивость ПО к ошибкам данных'],
+    ['Эффективность транзакций', 'Эффективность выполнения транзакций'],
+    ['Мотивация персонала', 'Степень мотивации персонала, эксплуатирующего хранилище'],
+    ['Удобство тестирования', 'Удобство тестирования программного обеспечения']
+].map(([short, description], index) => ({ id: index + 1, short, description }));
+
+export const DISTURBANCES = [
+    'Увеличение числа источников новых данных для интеграции с хранилищем',
+    'Частота изменения периодов сдачи финансовой отчётности',
+    'Сокращение квалифицированной поддержки вендора из-за санкций',
+    'Рост интенсивности перехода на Open Source',
+    'Увеличение числа новых стандартов при внедрении Open Source'
+];
+
+const ALL = INDICATORS.map(({ id }) => id);
+const sum = (...indices) => ({ factors: [], disturbances: indices });
+
+function product(firstFunction, variables, disturbances = []) {
+    const factors = variables.map((variable, offset) => ({ id: firstFunction + offset, variable }));
+    return { factors, disturbances };
+}
+
+// Каждая строка задаёт положительный член и вычитаемые члены одного уравнения.
+// В X₁₀ и X₁₁ нормировочный множитель в источнике стоит перед первым членом без общих скобок.
+export const EQUATIONS = [
+    [product(1, ALL, [1, 2, 3]), [sum(4), sum(5)]],
+    [product(15, ALL, [1, 2, 3, 4]), [sum(5)]],
+    [product(29, ALL, [1, 2, 3, 4]), [sum(5)]],
+    [product(43, [1, 2, 3, 4], [5]), [sum(1, 2, 3, 4), product(47, [5, 6])]],
+    [product(57, [4, 6, 9, 10, 13], [1, 2, 4, 5]), [sum(5)]],
+    [product(62, ALL, [1, 2]), [sum(5)]],
+    [product(76, [2, 4, 14]), [sum(5)]],
+    [product(76, [1, 2, 3, 4, 6, 9, 10], [1, 2, 3]), [sum(1), sum(2)]],
+    [product(83, [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14], [4, 5]), [sum(1), sum(2), sum(3)]],
+    [product(95, ALL.slice(0, 12), [1, 2]), [product(107, [13, 14], [3])], false],
+    [product(109, [1, 2, 3, 4, 8, 10, 12, 13, 14]), [product(118, [5, 6], ALL.slice(0, 5))], false],
+    [product(120, ALL.filter(id => id !== 12), [1, 4, 5]), [sum(3)]],
+    [product(133, ALL.filter(id => id !== 9)), [product(146, [9], ALL.slice(0, 5))]],
+    [product(147, [5, 7, 11, 13]), [sum(1, 2, 3, 4, 5)]]
+].map(([gain, losses, normalizeLoss = true], index) => ({
+    id: index + 1, gain, losses, normalizeLoss
+}));
+
+// В X₄ после f₄₆ идут f₄₉…f₅₆, причём аргумент f₅₆ в Word — X₁.
+EQUATIONS[3].gain.factors.push(...product(49, [7, 8, 9, 10, 11, 12, 13, 1]).factors);
+
+export const FIXED_FUNCTIONS = new Set([1, 16, 67, 104]);
+export const FUNCTION_COUNT = 150;
+export const COEFFICIENTS = [3, 2, 1, 0];
+
+export function defaultCoefficients(id) {
+    return FIXED_FUNCTIONS.has(id) ? [0, 0, 0, 1] : [0, 0, 0.15, 0.38];
+}
+
+export function createCoefficients() {
+    return Array.from({ length: FUNCTION_COUNT + 1 }, (_, id) => defaultCoefficients(id));
+}
+
+const BASE = [0.64, 0.68, 0.73, 0.69, 0.76, 0.59, 0.61, 0.67, 0.63, 0.65, 0.60, 0.71, 0.66, 0.62];
+
+export const PRESETS = [
+    { name: 'Базовый', initial: BASE },
+    {
+        name: 'Высокая готовность',
+        initial: [0.82, 0.83, 0.85, 0.87, 0.90, 0.76, 0.74, 0.82, 0.79, 0.78, 0.77, 0.84, 0.78, 0.77]
+    },
+    {
+        name: 'Низкая готовность',
+        initial: [0.44, 0.46, 0.50, 0.48, 0.54, 0.39, 0.43, 0.48, 0.47, 0.42, 0.40, 0.46, 0.49, 0.45]
+    },
+    {
+        name: 'Повышенная нагрузка',
+        initial: [0.62, 0.68, 0.73, 0.64, 0.71, 0.43, 0.61, 0.67, 0.63, 0.65, 0.56, 0.51, 0.66, 0.62]
+    },
+    {
+        name: 'Развитие хранилища',
+        initial: [0.59, 0.63, 0.68, 0.64, 0.72, 0.56, 0.62, 0.51, 0.52, 0.66, 0.59, 0.68, 0.71, 0.60]
+    }
+];
+
+export const DEFAULT_DISTURBANCES = [[0.08, 0.16], [0.03, 0.05], [0.03, 0.06], [0.04, 0.08], [0.02, 0.05]];
+
+export function disturbancesAt(profiles, fraction) {
+    return profiles.map(([start, end]) => start + (end - start) * fraction);
+}
+
+function evaluateTerm(term, state, disturbances, coefficients) {
+    const influence = term.factors.reduce((value, { id, variable }) => {
+        const [a, b, c, d] = coefficients[id];
+        const x = state[variable - 1];
+        return value * (((a * x + b) * x + c) * x + d);
+    }, 1);
+    const disturbance = term.disturbances.length
+        ? term.disturbances.reduce((value, index) => value + disturbances[index - 1], 0)
+        : 1;
+    return influence * disturbance;
+}
+
+export function derivatives(state, disturbances, normalizers, coefficients) {
+    return EQUATIONS.map(({ gain, losses, normalizeLoss }, index) => {
+        const positive = evaluateTerm(gain, state, disturbances, coefficients);
+        const negative = losses.reduce((value, term) =>
+            value + evaluateTerm(term, state, disturbances, coefficients), 0);
+        const divisor = normalizers[index];
+        return normalizeLoss ? (positive - negative) / divisor : positive / divisor - negative;
+    });
+}
+
+function rk4Step(state, time, step, rate) {
+    const shifted = (slope, amount) => state.map((value, index) => value + amount * slope[index]);
+    const a = rate(time, state);
+    const b = rate(time + step / 2, shifted(a, step / 2));
+    const c = rate(time + step / 2, shifted(b, step / 2));
+    const d = rate(time + step, shifted(c, step));
+    return state.map((value, index) => value + step * (a[index] + 2 * b[index] + 2 * c[index] + d[index]) / 6);
+}
+
+const MAX_OUTPUTS = 10000;
+const MAX_INTERNAL_STEPS = 100000;
+const INNER_STEP = 0.01;
+
+function isUnitValue(value) {
+    return Number.isFinite(value) && value >= 0 && value <= 1;
+}
+
+function validate({ start, end, outputStep, initial, normalizers, disturbanceProfiles, coefficients }) {
+    if (![start, end, outputStep].every(Number.isFinite) || start < 0 || end <= start || outputStep <= 0) {
+        throw new Error('Укажите 0 ≤ начало < конец и положительный шаг вывода.');
+    }
+    if (initial.length !== INDICATORS.length || !initial.every(isUnitValue)) {
+        throw new Error('Укажите 14 начальных значений от 0 до 1.');
+    }
+    if (normalizers.length !== INDICATORS.length ||
+        !normalizers.every(value => Number.isFinite(value) && value > 0)) {
+        throw new Error('Укажите 14 положительных нормировочных значений.');
+    }
+    if (disturbanceProfiles.length !== DISTURBANCES.length ||
+        !disturbanceProfiles.every(profile => profile.length === 2 && profile.every(isUnitValue))) {
+        throw new Error('Задайте начальное и конечное значение от 0 до 1 для каждого из пяти возмущений.');
+    }
+    if (coefficients.length !== FUNCTION_COUNT + 1 ||
+        !coefficients.slice(1).every(row => row.length === 4 && row.every(Number.isFinite))) {
+        throw new Error('Укажите четыре числовых коэффициента для каждой функции.');
+    }
+}
+
+function outputTimes(start, end, step) {
+    const count = Math.ceil((end - start) / step);
+    if (count > MAX_OUTPUTS) {
+        throw new Error('Слишком много точек вывода. Увеличьте шаг или сократите интервал.');
+    }
+    const times = [start];
+    for (let index = 1; index < count; index++) {
+        const time = start + index * step;
+        const tolerance = 4 * Number.EPSILON * Math.max(Math.abs(time), Math.abs(end));
+        if (time > times.at(-1) && end - time > tolerance) {
+            times.push(time);
+        }
+    }
+    return [...times, end];
+}
+
+function integrateInterval(state, start, end, count, rate) {
+    const step = (end - start) / count;
+    for (let index = 0; index < count; index++) {
+        const time = start + index * step;
+        state = rk4Step(state, time, step, rate);
+        if (!state.every(Number.isFinite)) {
+            throw new Error(`При t = ${time + step} расчёт потерял численную устойчивость. Сократите интервал.`);
+        }
+    }
+    return state;
+}
+
+export function simulate(options) {
+    validate(options);
+    const { start, end, outputStep, initial, normalizers, disturbanceProfiles, coefficients } = options;
+    const times = outputTimes(start, end, outputStep);
+    const subdivisions = times.slice(1).map((time, index) =>
+        Math.max(1, Math.ceil((time - times[index]) / INNER_STEP - 1e-10)));
+    if (subdivisions.reduce((sum, count) => sum + count, 0) > MAX_INTERNAL_STEPS) {
+        throw new Error('Слишком много шагов интегрирования. Сократите интервал моделирования.');
+    }
+    const effectiveCoefficients = coefficients.map((row, id) =>
+        FIXED_FUNCTIONS.has(id) ? defaultCoefficients(id) : row);
+    const disturbances = time => disturbancesAt(disturbanceProfiles, (time - start) / (end - start));
+    const rate = (time, state) => derivatives(state, disturbances(time), normalizers, effectiveCoefficients);
+    const states = [initial.slice()];
+    subdivisions.forEach((count, index) => {
+        states.push(integrateInterval(states[index], times[index], times[index + 1], count, rate));
+    });
+    return { times, states, normalizers: normalizers.slice(), disturbances: times.map(disturbances) };
+}

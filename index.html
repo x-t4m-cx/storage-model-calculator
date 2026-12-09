@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Калькулятор системной динамики показателей хранилища данных.">
+    <title>Модель хранилища данных</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script type="module" src="./app.js"></script>
+</head>
+<body>
+    <header class="masthead">
+        <div class="shell hero">
+            <h1>Модель хранилища данных</h1>
+        </div>
+    </header>
+
+    <main class="shell">
+        <nav class="tabs" role="tablist" aria-label="Разделы калькулятора">
+            <button type="button" role="tab" id="parameters-tab" aria-controls="parameters" aria-selected="true">Параметры</button>
+            <button type="button" role="tab" id="dynamics-tab" aria-controls="dynamics" aria-selected="false" tabindex="-1">Динамика</button>
+            <button type="button" role="tab" id="disturbances-tab" aria-controls="disturbances" aria-selected="false" tabindex="-1">Возмущения</button>
+            <button type="button" role="tab" id="state-tab" aria-controls="state" aria-selected="false" tabindex="-1">Состояние</button>
+            <button type="button" role="tab" id="model-tab" aria-controls="model" aria-selected="false" tabindex="-1">Уравнения и граф</button>
+        </nav>
+        <div class="run-bar">
+            <p id="run-status" role="status" aria-live="polite">Загрузка модели…</p>
+            <button class="primary" id="run" type="button">Рассчитать</button>
+        </div>
+        <noscript>Для расчёта необходимо включить JavaScript.</noscript>
+
+        <section id="parameters" role="tabpanel" aria-labelledby="parameters-tab">
+            <div class="parameters-layout">
+                <article class="card">
+                    <div class="card-heading">
+                        <h2>Начальное состояние</h2>
+                        <label class="field preset">
+                            Сценарий
+                            <select id="preset">
+                                <option value="custom" disabled>Ручной ввод</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="table-scroll">
+                        <table class="input-table">
+                            <thead><tr><th scope="col">Показатель</th><th scope="col">Xᵢ(t₀)<br>[0, 1]</th><th scope="col">Нормировка<br>max Xᵢ* &gt; 0</th></tr></thead>
+                            <tbody id="initial-rows"></tbody>
+                        </table>
+                    </div>
+                </article>
+                <aside class="settings">
+                    <section class="card">
+                        <h2>Интервал расчёта</h2>
+                        <div class="time-fields">
+                            <label class="field">Начало t₀<input id="start" type="number" min="0" step="any" value="0"></label>
+                            <label class="field">Конец t₁<input id="end" type="number" min="0" step="any" value="1"></label>
+                            <label class="field">Шаг вывода
+                                <select id="step">
+                                    <option value="0.1">0,10</option>
+                                    <option value="0.05" selected>0,05</option>
+                                    <option value="0.02">0,02</option>
+                                    <option value="0.01">0,01</option>
+                                </select>
+                            </label>
+                        </div>
+                        <p>Исходные значения и незаданные в Word коэффициенты — демонстрационные.</p>
+                    </section>
+                </aside>
+            </div>
+        </section>
+
+        <section id="dynamics" role="tabpanel" aria-labelledby="dynamics-tab" hidden>
+            <article class="card">
+                <div class="card-heading">
+                    <h2>Динамика показателей</h2>
+                    <button class="secondary-button" type="button" id="toggle-series">Выбрать все</button>
+                </div>
+                <div class="dynamics-layout">
+                    <div class="chart-stack">
+                        <div class="chart-wrap dynamics-chart-wrap">
+                            <canvas id="dynamics-chart" role="img" aria-label="График динамики с подписями показателей у линий"></canvas>
+                        </div>
+                        <p class="chart-readout" id="dynamics-readout"></p>
+                    </div>
+                    <fieldset class="series"><legend>Показатели</legend><div id="series-list"></div></fieldset>
+                </div>
+            </article>
+        </section>
+
+        <section id="disturbances" role="tabpanel" aria-labelledby="disturbances-tab" hidden>
+            <article class="card">
+                <div class="card-heading">
+                    <div><h2>Возмущения</h2><p>Линейная интерполяция между t₀ и t₁.</p></div>
+                    <button class="secondary-button" type="button" id="reset-disturbances">Сбросить профили</button>
+                </div>
+                <div class="table-scroll">
+                    <table class="input-table">
+                        <thead><tr><th scope="col">Фактор</th><th scope="col">Значение<br>при t₀</th><th scope="col">Значение<br>при t₁</th></tr></thead>
+                        <tbody id="disturbance-rows"></tbody>
+                    </table>
+                </div>
+                <div class="legend" id="disturbance-legend" aria-label="Обозначения линий"></div>
+                <div class="chart-wrap compact"><canvas id="disturbance-chart" role="img" aria-label="График пяти возмущений"></canvas></div>
+                <p class="chart-readout" id="disturbance-readout"></p>
+            </article>
+        </section>
+
+        <section id="state" role="tabpanel" aria-labelledby="state-tab" hidden>
+            <article class="card">
+                <div class="time-control">
+                    <output id="state-time" for="state-index"></output>
+                    <input type="range" id="state-index" aria-label="Время" min="0" max="0" value="0" step="1" disabled>
+                    <div class="time-points" id="time-points"></div>
+                </div>
+                <div class="state-layout">
+                    <div>
+                        <div class="legend" id="state-legend" aria-label="Обозначения диаграммы"></div>
+                        <div class="chart-wrap"><canvas id="state-chart" role="img" aria-label="Лепестковая диаграмма состояния 14 показателей"></canvas></div>
+                    </div>
+                    <div class="table-scroll">
+                        <table class="state-table">
+                            <thead><tr><th scope="col">Показатель</th><th scope="col">Начало</th><th scope="col">Текущее</th><th scope="col">Δ</th></tr></thead>
+                            <tbody id="state-rows"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </article>
+        </section>
+
+        <section id="model" role="tabpanel" aria-labelledby="model-tab" hidden>
+            <article class="card">
+                <div class="card-heading">
+                    <h2>Функции влияния</h2>
+                    <label class="field">Уравнение<select id="equation-select"></select></label>
+                </div>
+                <div id="equation-text" class="equation" aria-live="polite"></div>
+                <p id="equation-note" hidden></p>
+                <div class="coefficient-tools">
+                    <button class="secondary-button" type="button" id="reset-equation">Сбросить функции уравнения</button>
+                    <button class="secondary-button" type="button" id="reset-coefficients">Сбросить все функции</button>
+                    <button class="secondary-button" type="button" id="randomize-coefficients">Демо-коэффициенты</button>
+                </div>
+                <div class="table-scroll">
+                    <table class="input-table coefficients">
+                        <thead><tr><th scope="col">Функция</th><th scope="col">a · X³</th><th scope="col">b · X²</th><th scope="col">c · X</th><th scope="col">d</th></tr></thead>
+                        <tbody id="coefficient-rows"></tbody>
+                    </table>
+                </div>
+            </article>
+            <article class="card source-graph">
+                <h2>Причинно-следственный граф</h2>
+                <img src="./assets/causal-graph.png" width="800" height="728" loading="lazy"
+                    alt="Ориентированный граф из 14 показателей хранилища данных с X1 в центре">
+            </article>
+        </section>
+    </main>
+</body>
+</html>

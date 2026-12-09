@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+    DEFAULT_DISTURBANCES, EQUATIONS, FIXED_FUNCTIONS, PRESETS, createCoefficients,
+    derivatives, disturbancesAt, simulate
+} from './model.js';
+import { drawLineChart, nearestIndex } from './charts.js';
+
+function options(overrides = {}) {
+    return {
+        start: 0,
+        end: 1,
+        outputStep: 0.05,
+        initial: [...PRESETS[0].initial],
+        normalizers: Array(14).fill(1),
+        disturbanceProfiles: DEFAULT_DISTURBANCES,
+        coefficients: createCoefficients(),
+        ...overrides
+    };
+}
+
+function closeTo(actual, expected, tolerance = 1e-10) {
+    assert.ok(Math.abs(actual - expected) < tolerance, `Ожидалось ${expected}, получено ${actual}`);
+}
+
+test('Нумерация функций и нестандартные аргументы совпадают с Word', () => {
+    const factors = EQUATIONS.flatMap(equation =>
+        [equation.gain, ...equation.losses].flatMap(term => term.factors));
+    const ids = [...new Set(factors.map(({ id }) => id))].sort((a, b) => a - b);
+    assert.deepEqual(ids, Array.from({ length: 150 }, (_, index) => index + 1));
+    assert.deepEqual(EQUATIONS[3].gain.factors.at(-1), { id: 56, variable: 1 });
+    assert.deepEqual(EQUATIONS[6].gain.factors.map(({ variable }) => variable), [2, 4, 14]);
+    assert.deepEqual(EQUATIONS[7].gain.factors.slice(0, 3).map(({ variable }) => variable), [1, 2, 3]);
+    assert.deepEqual([...FIXED_FUNCTIONS], [1, 16, 67, 104]);
+});
+
+test('В модели сохранены знаки возмущений и область применения нормировки', () => {
+    const constantFunctions = createCoefficients().map(() => [0, 0, 0, 1]);
+    const disturbances = [0.11, 0.22, 0.33, 0.44, 0.55];
+    const rates = derivatives(PRESETS[0].initial, disturbances, Array(14).fill(2), constantFunctions);
+    const expected = [-0.165, 0.275, 0.275, -0.775, 0.385, -0.11, 0.225, 0.165, 0.165,
+        -0.165, -1.15, 0.385, -0.325, -0.325];
+    rates.forEach((value, index) => closeTo(value, expected[index]));
+});
+
+test('Все демонстрационные сценарии дают конечные значения для 14 показателей', () => {
+    for (const { initial } of PRESETS) {
+        const result = simulate(options({ initial }));
+        assert.equal(result.times.length, 21);
+        assert.deepEqual(result.states[0], initial);
+        assert.ok(result.states.every(row => row.length === 14 && row.every(Number.isFinite)));
+        assert.deepEqual(result.disturbances[0], DEFAULT_DISTURBANCES.map(profile => profile[0]));
+        assert.deepEqual(result.disturbances.at(-1), DEFAULT_DISTURBANCES.map(profile => profile[1]));
+    }
+});
+
+test('Решатель воспроизводит аналитическое решение при линейном возмущении', () => {
+    const disturbanceProfiles = [[0, 0.8], [0, 0], [0, 0], [0, 0], [0, 0]];
+    const coefficients = createCoefficients().map(() => [0, 0, 0, 1]);
+    const normalizers = Array(14).fill(2);
+    const result = simulate(options({ start: 2, end: 3.03, outputStep: 0.2,
+        coefficients, disturbanceProfiles, normalizers }));
+    assert.equal(result.times[0], 2);
+    assert.equal(result.times.at(-1), 3.03);
+    assert.equal(result.times.length, 7);
+    const initial = result.states[0][13];
+    closeTo(result.states.at(-1)[13], initial + 1.03 * (1 - 0.4) / 2);
+    closeTo(disturbancesAt(disturbanceProfiles, 0.25)[0], 0.2);
+});
+
+test('Редактируемые коэффициенты меняют траекторию, фиксированные остаются равны 1', () => {
+    const baseline = simulate(options());
+    const coefficients = createCoefficients();
+    coefficients[1] = [9, 8, 7, 6];
+    assert.deepEqual(simulate(options({ coefficients })).states, baseline.states);
+    coefficients[2] = [0, 0, 0, 2];
+    assert.notEqual(simulate(options({ coefficients })).states.at(-1)[0], baseline.states.at(-1)[0]);
+});
+
+test('Недопустимые параметры, чрезмерная сетка и потеря устойчивости диагностируются', () => {
+    assert.throws(() => simulate(options({ start: 1 })), /начало < конец/);
+    assert.throws(() => simulate(options({ initial: Array(14).fill(-1) })), /начальных значений/);
+    assert.throws(() => simulate(options({ normalizers: Array(14).fill(0) })), /положительных нормировочных/);
+    assert.throws(() => simulate(options({ disturbanceProfiles: Array(5).fill([0, 2]) })), /пяти возмущений/);
+    assert.throws(() => simulate(options({ coefficients: [] })), /четыре числовых коэффициента/);
+    assert.throws(() => simulate(options({ outputStep: 1e-9 })), /точек вывода/);
+    assert.throws(() => simulate(options({ end: 2000, outputStep: 10 })), /шагов интегрирования/);
+    const coefficients = createCoefficients().map(() => [0, 0, 0, 1e308]);
+    assert.throws(() => simulate(options({ coefficients })), /потерял численную устойчивость/);
+});
+
+test('На неравномерной сетке состояние выбирается по ближайшему времени', () => {
+    assert.equal(nearestIndex([0, 0.1, 0.2, 0.21], 0.206), 3);
+    assert.equal(nearestIndex([0, 0.1, 0.2, 0.21], 0.08), 1);
+    assert.equal(nearestIndex([0, 0.2], 0), 0);
+});
+
+test('Подписи всех 14 траекторий помещаются на узком графике даже при совпадающих концах', () => {
+    const printed = [];
+    const segments = [];
+    const context = {
+        setTransform() {}, save() {}, restore() {}, setLineDash() {},
+        beginPath() {}, stroke() {},
+        moveTo(x, y) { this.start = { x, y }; },
+        lineTo(x, y) { segments.push({ from: this.start, to: { x, y }, color: this.strokeStyle }); },
+        measureText(text) { return { width: text.length * 8 }; },
+        fillText(text, x, y) { printed.push({ text, x, y, color: this.fillStyle }); }
+    };
+    const width = 300;
+    const canvas = {
+        getBoundingClientRect: () => ({ width, height: 336 }),
+        getContext: () => context
+    };
+    const series = Array.from({ length: 14 }, (_, index) => ({
+        label: `X${index + 1}`, color: `color-${index}`, values: [0.4 + index / 100, 0.6]
+    }));
+    const { top, right, bottom } = drawLineChart(canvas, [0, 1], series, { labelSeries: true });
+    const labels = printed.filter(({ text }) => text.startsWith('X'));
+    assert.deepEqual(labels.map(({ text }) => text), series.map(({ label }) => label));
+    labels.forEach(({ text, color, x, y }, index) => {
+        assert.equal(color, series[index].color);
+        assert.ok(x > right && x + context.measureText(text).width <= width);
+        assert.ok(y >= top && y <= bottom);
+        if (index > 0) assert.ok(y - labels[index - 1].y >= 19);
+        assert.ok(segments.some(segment =>
+            segment.color === color && segment.from.x === right && segment.to.y === y + 3));
+    });
+});
