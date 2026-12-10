@@ -53,6 +53,13 @@ export const DISTURBANCES = [
 ];
 
 export const DEFAULT_DISTURBANCES = DISTURBANCES.map(({ bounds }) => bounds);
+export const DEFAULT_DISTURBANCE_POLYNOMIALS = [
+    [0, 0.15, 0, 0.02],
+    [0.55, -0.70, 0.18, 0.10],
+    [0, -0.085, 0.105, 0.01],
+    [0, 0.024, 0.096, 0],
+    [-0.75, 1, -0.2, 0.12]
+];
 
 // В документе функции принадлежности не заданы. Здесь используются демонстрационные нечёткие числа.
 export const DISTURBANCE_LEVELS = [
@@ -169,11 +176,59 @@ export function disturbancesAt(profiles, fraction) {
     });
 }
 
+function polynomialValue([a, b, c, d], x) {
+    return ((a * x + b) * x + c) * x + d;
+}
+
+function stationaryPoints([a, b, c]) {
+    // Нормировка коэффициентов производной предотвращает переполнение дискриминанта.
+    const scale = Math.max(Math.abs(a), Math.abs(b), Math.abs(c), 1);
+    const quadratic = 3 * (a / scale);
+    const linear = 2 * (b / scale);
+    const constant = c / scale;
+    if (quadratic === 0) {
+        return linear === 0 ? [] : [-constant / linear];
+    }
+    const discriminant = linear ** 2 - 4 * quadratic * constant;
+    if (discriminant < 0) {
+        return [];
+    }
+    const root = -(linear + (linear < 0 ? -1 : 1) * Math.sqrt(discriminant)) / 2;
+    return root === 0 ? [0] : [root / quadratic, constant / root];
+}
+
+function validateDisturbancePolynomial(coefficients, index) {
+    if (!Array.isArray(coefficients) || coefficients.length !== 4 || !coefficients.every(Number.isFinite)) {
+        throw new Error(`Введите четыре числовых коэффициента для ζ${index + 1}.`);
+    }
+    const points = [0, 1, ...stationaryPoints(coefficients).filter(time => time > 0 && time < 1)];
+    const tolerance = 16 * Number.EPSILON;
+    if (points.some(time => {
+        const value = polynomialValue(coefficients, time);
+        return !Number.isFinite(value) || value < -tolerance || value > 1 + tolerance;
+    })) {
+        throw new Error(`Полином ζ${index + 1} выходит за [0, 1]. Измените коэффициенты.`);
+    }
+}
+
+export function createDisturbanceEvaluator({ disturbanceProfiles, disturbancePolynomials }) {
+    if (disturbancePolynomials === undefined) {
+        const profiles = resolveDisturbanceProfiles(disturbanceProfiles);
+        return fraction => disturbancesAt(profiles, fraction);
+    }
+    if (!Array.isArray(disturbancePolynomials) || disturbancePolynomials.length !== DISTURBANCES.length) {
+        throw new Error('Задайте пять полиномов возмущений.');
+    }
+    disturbancePolynomials.forEach(validateDisturbancePolynomial);
+    return fraction => {
+        const time = Math.max(0, Math.min(1, fraction));
+        return disturbancePolynomials.map(row => Math.max(0, Math.min(1, polynomialValue(row, time))));
+    };
+}
+
 function evaluateTerm(term, state, disturbances, coefficients) {
     const influence = term.factors.reduce((value, { id, variable }) => {
-        const [a, b, c, d] = coefficients[id];
-        const x = state[variable - 1];
-        return value * (((a * x + b) * x + c) * x + d);
+        return value * polynomialValue(coefficients[id], state[variable - 1]);
     }, 1);
     const disturbance = term.disturbances.length
         ? term.disturbances.reduce((value, index) => value + disturbances[index - 1], 0)
@@ -255,8 +310,8 @@ function integrateInterval(state, start, end, count, rate) {
 
 export function simulate(options) {
     validate(options);
-    const { start, end, outputStep, initial, normalizers, disturbanceProfiles, coefficients } = options;
-    const profiles = resolveDisturbanceProfiles(disturbanceProfiles);
+    const { start, end, outputStep, initial, normalizers, coefficients } = options;
+    const evaluateDisturbances = createDisturbanceEvaluator(options);
     const times = outputTimes(start, end, outputStep);
     const subdivisions = times.slice(1).map((time, index) =>
         Math.max(1, Math.ceil((time - times[index]) / INNER_STEP - 1e-10)));
@@ -265,7 +320,7 @@ export function simulate(options) {
     }
     const effectiveCoefficients = coefficients.map((row, id) =>
         FIXED_FUNCTIONS.has(id) ? defaultCoefficients(id) : row);
-    const disturbances = time => disturbancesAt(profiles, (time - start) / (end - start));
+    const disturbances = time => evaluateDisturbances((time - start) / (end - start));
     const rate = (time, state) => derivatives(state, disturbances(time), normalizers, effectiveCoefficients);
     const states = [initial.slice()];
     subdivisions.forEach((count, index) => {

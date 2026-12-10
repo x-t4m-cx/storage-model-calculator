@@ -1,7 +1,7 @@
 import {
-    COEFFICIENTS, DEFAULT_DISTURBANCES, DISTURBANCES, DISTURBANCE_LEVELS, EQUATIONS, FIXED_FUNCTIONS,
-    INDICATORS, PRESETS, createCoefficients, defaultCoefficients, disturbanceValue, disturbancesAt,
-    resolveDisturbanceBounds, resolveDisturbanceProfiles, simulate
+    COEFFICIENTS, DEFAULT_DISTURBANCES, DEFAULT_DISTURBANCE_POLYNOMIALS, DISTURBANCES, DISTURBANCE_LEVELS,
+    EQUATIONS, FIXED_FUNCTIONS, INDICATORS, PRESETS, createCoefficients, createDisturbanceEvaluator,
+    defaultCoefficients, disturbanceValue, resolveDisturbanceBounds, simulate
 } from './model.js';
 import { COLORS, drawLineChart, drawRadar, nearestIndex } from './charts.js';
 
@@ -41,6 +41,7 @@ const stateSlider = byId('state-index');
 const selected = new Set([0, 1, 3, 4]);
 const coefficientRows = byId('coefficient-rows');
 const equationSelect = byId('equation-select');
+const disturbanceMode = byId('disturbance-mode');
 let coefficients = createCoefficients();
 let result = null;
 let stateIndex = 0;
@@ -196,6 +197,26 @@ const EQUATION_NOTES = new Map([
     [8, 'Коэффициенты f₇₆–f₇₈ общие с X₇.']
 ]);
 
+function appendPolynomialTerms({ row, name, argument, values, onInput }) {
+    return COEFFICIENTS.map((power, index) => {
+        const label = power === 0 ? 'Свободный член' : `Коэффициент при ${argument} в степени ${power}`;
+        const input = numberInput(values[index], `${label} для ${name}`);
+        if (onInput) input.addEventListener('input', () => onInput(index, input.valueAsNumber));
+
+        const term = make('span', undefined, 'polynomial-term');
+        if (index > 0) term.append(make('span', '+'));
+        term.append(input);
+        if (power > 0) {
+            const suffix = make('span', argument, 'polynomial-power');
+            if (power > 1) suffix.append(make('sup', power));
+            suffix.setAttribute('aria-hidden', 'true');
+            term.append(suffix);
+        }
+        row.append(term);
+        return input;
+    });
+}
+
 function renderPolynomial({ id, variable }) {
     const argument = symbol('X', variable);
     const name = `${symbol('f', id)}(${argument})`;
@@ -206,27 +227,39 @@ function renderPolynomial({ id, variable }) {
         return row;
     }
 
-    COEFFICIENTS.forEach((power, index) => {
-        const label = power === 0 ? 'Свободный член' : `Коэффициент при ${argument} в степени ${power}`;
-        const input = numberInput(coefficients[id][index], `${label} для ${name}`);
-        input.addEventListener('input', () => {
-            coefficients[id][index] = input.valueAsNumber;
+    appendPolynomialTerms({
+        row, name, argument, values: coefficients[id],
+        onInput(index, value) {
+            coefficients[id][index] = value;
             markChanged();
-        });
-
-        const term = make('span', undefined, 'polynomial-term');
-        if (index > 0) term.append(make('span', '+'));
-        term.append(input);
-        if (power > 0) {
-            const suffix = make('span', 'X', 'polynomial-power');
-            suffix.append(make('sub', variable));
-            if (power > 1) suffix.append(make('sup', power));
-            suffix.setAttribute('aria-hidden', 'true');
-            term.append(suffix);
         }
-        row.append(term);
     });
     return row;
+}
+
+function renderDisturbancePolynomials() {
+    const list = byId('disturbance-polynomials');
+    return DISTURBANCES.map(({ description }, index) => {
+        const name = `${symbol('ζ', index + 1)}(t)`;
+        const row = make('li', undefined, 'polynomial');
+        row.append(make('span', description, 'disturbance-polynomial-label'));
+        row.append(make('strong', `${name} =`, 'polynomial-name'));
+        list.append(row);
+        return appendPolynomialTerms({
+            row, name, argument: 'τ', values: DEFAULT_DISTURBANCE_POLYNOMIALS[index]
+        });
+    });
+}
+
+const disturbancePolynomialInputs = renderDisturbancePolynomials();
+
+function readDisturbanceOptions() {
+    if (disturbanceMode.value === 'profile') {
+        return { disturbanceProfiles: readDisturbanceProfiles() };
+    }
+    return {
+        disturbancePolynomials: disturbancePolynomialInputs.map(row => row.map(input => input.valueAsNumber))
+    };
 }
 
 function renderEquation() {
@@ -322,9 +355,9 @@ function clearDisturbanceChart(message) {
     disturbances.readout.textContent = message;
 }
 
-function renderDisturbanceProfiles(start, end, profiles) {
+function renderDisturbanceProfiles(start, end, evaluate) {
     const fractions = Array.from({ length: 101 }, (_, index) => index / 100);
-    const samples = fractions.map(fraction => disturbancesAt(profiles, fraction));
+    const samples = fractions.map(evaluate);
     disturbances.data = {
         times: fractions.map(fraction => start + (end - start) * fraction),
         series: DISTURBANCES.flatMap((_, index) => visibleDisturbances.has(index) ? [{
@@ -337,9 +370,9 @@ function renderDisturbanceProfiles(start, end, profiles) {
 function refreshDisturbances() {
     const start = byId('start').valueAsNumber;
     const end = byId('end').valueAsNumber;
-    const assessments = readDisturbanceProfiles();
+    const options = readDisturbanceOptions();
     const timeFormula = byId('disturbance-time-formula');
-    updateDisturbanceFormulas(assessments);
+    if (options.disturbanceProfiles) updateDisturbanceFormulas(options.disturbanceProfiles);
     disturbances.cursor = null;
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
         timeFormula.textContent = 'τ = (t − t₀) / (t₁ − t₀)';
@@ -348,8 +381,7 @@ function refreshDisturbances() {
     }
     timeFormula.textContent = `τ = (t − ${formulaNumber(start)}) / (${formulaNumber(end)} − ${formulaNumber(start)})`;
     try {
-        const profiles = resolveDisturbanceProfiles(assessments);
-        renderDisturbanceProfiles(start, end, profiles);
+        renderDisturbanceProfiles(start, end, createDisturbanceEvaluator(options));
     } catch (error) {
         clearDisturbanceChart(error.message);
     }
@@ -498,7 +530,7 @@ function readOptions() {
         start: byId('start').valueAsNumber, end: byId('end').valueAsNumber, outputStep: Number(byId('step').value),
         initial: initialInputs.map(({ initial }) => initial.valueAsNumber),
         normalizers: initialInputs.map(({ normalizer }) => normalizer.valueAsNumber),
-        disturbanceProfiles: readDisturbanceProfiles(),
+        ...readDisturbanceOptions(),
         coefficients
     };
 }
@@ -535,12 +567,17 @@ async function runSimulation(openDynamics = false) {
 
 function configureInputs() {
     byId('parameters').addEventListener('input', markChanged);
-    byId('disturbance-rows').addEventListener('input', () => {
-        markChanged();
-        refreshDisturbances();
-    });
+    configureDisturbanceEditor();
     ['start', 'end'].forEach(id => byId(id).addEventListener('input', refreshDisturbances));
-    byId('reset-disturbances').addEventListener('click', () => {
+    stateSlider.addEventListener('input', () => {
+        stateIndex = Number(stateSlider.value);
+        renderState();
+    });
+    byId('run').addEventListener('click', () => runSimulation(true));
+}
+
+function resetDisturbanceEditor() {
+    if (disturbanceMode.value === 'profile') {
         disturbanceInputs.forEach(({ bounds }, index) => {
             bounds.forEach(({ choice, input }, bound) => {
                 choice.value = 'number';
@@ -548,14 +585,35 @@ function configureInputs() {
                 input.value = DEFAULT_DISTURBANCES[index][bound];
             });
         });
+    } else {
+        disturbancePolynomialInputs.forEach((inputs, index) => {
+            inputs.forEach((input, degree) => { input.value = DEFAULT_DISTURBANCE_POLYNOMIALS[index][degree]; });
+        });
+    }
+}
+
+function configureDisturbanceEditor() {
+    const onChange = () => {
         markChanged();
         refreshDisturbances();
+    };
+    const syncMode = () => {
+        const useProfiles = disturbanceMode.value === 'profile';
+        byId('disturbance-polynomials').hidden = useProfiles;
+        byId('disturbance-profile-editor').hidden = !useProfiles;
+        byId('disturbance-profile-formula').hidden = !useProfiles;
+    };
+    syncMode();
+    disturbanceMode.addEventListener('change', () => {
+        syncMode();
+        onChange();
     });
-    stateSlider.addEventListener('input', () => {
-        stateIndex = Number(stateSlider.value);
-        renderState();
+    byId('disturbance-rows').addEventListener('input', onChange);
+    byId('disturbance-polynomials').addEventListener('input', onChange);
+    byId('reset-disturbances').addEventListener('click', () => {
+        resetDisturbanceEditor();
+        onChange();
     });
-    byId('run').addEventListener('click', () => runSimulation(true));
 }
 
 configureEquations();

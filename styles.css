@@ -115,6 +115,8 @@ tbody tr:last-child > * { border-bottom: 0; }
 .input-table input { min-width: 4.65rem; }
 .disturbance-table td { min-width: 9.5rem; width: 10.5rem; vertical-align: top; }
 .disturbance-input { display: grid; gap: .35rem; }
+.disturbance-editor-actions { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+.disturbance-polynomial-label { flex-basis: 100%; color: var(--muted); font-size: .9rem; }
 .disturbance-equation { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; margin-bottom: .9rem; }
 .disturbance-formula {
     display: block;

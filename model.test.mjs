@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-    DEFAULT_DISTURBANCES, EQUATIONS, FIXED_FUNCTIONS, PRESETS, createCoefficients,
-    derivatives, disturbanceValue, disturbancesAt, resolveDisturbanceProfiles, simulate
+    DEFAULT_DISTURBANCES, DEFAULT_DISTURBANCE_POLYNOMIALS, EQUATIONS, FIXED_FUNCTIONS, PRESETS,
+    createCoefficients, createDisturbanceEvaluator, derivatives, disturbanceValue, disturbancesAt,
+    resolveDisturbanceProfiles, simulate
 } from './model.js';
 import { drawLineChart, nearestIndex } from './charts.js';
 
@@ -88,6 +89,36 @@ test('Каждый из пяти профилей нелинеен и остаё
     });
     const constantBounds = Array(5).fill([0.3, 0.3]);
     assert.deepEqual(disturbancesAt(constantBounds, 0.37), Array(5).fill(0.3));
+});
+
+test('Стандартные полиномы дают допустимые значения во всех демонстрационных сценариях', () => {
+    const disturbancePolynomials = DEFAULT_DISTURBANCE_POLYNOMIALS;
+    const evaluate = createDisturbanceEvaluator({ disturbancePolynomials });
+    for (const { initial } of PRESETS) {
+        const result = simulate(options({ initial, disturbancePolynomials, outputStep: 0.01 }));
+        assert.ok(result.states.every(row => row.every(value => value >= 0 && value <= 1)));
+        assert.deepEqual(result.disturbances, result.times.map(evaluate));
+    }
+});
+
+test('Коэффициенты полинома применяются на промежуточных шагах RK4', () => {
+    const disturbancePolynomials = [[0.8, 0, 0, 0], ...Array(4).fill([0, 0, 0, 0])];
+    const evaluate = createDisturbanceEvaluator({ disturbancePolynomials });
+    closeTo(evaluate(0.5)[0], 0.1);
+    const coefficients = createCoefficients().map(() => [0, 0, 0, 1]);
+    const start = 2;
+    const end = 2.3;
+    const result = simulate(options({ start, end, coefficients, disturbancePolynomials }));
+    closeTo(result.states.at(-1)[13], result.states[0][13] + (end - start) * (1 - 0.8 / 4));
+});
+
+test('Полиномы с допустимыми концами и выходом за диапазон внутри интервала отклоняются', () => {
+    for (const polynomial of [[0, -4, 4, 0.1], [0.1, 4, -4, 0.8]]) {
+        const disturbancePolynomials = [polynomial, ...Array(4).fill([0, 0, 0, 0])];
+        assert.throws(() => createDisturbanceEvaluator({ disturbancePolynomials }), /ζ1 выходит за/);
+    }
+    const disturbancePolynomials = [[0, 0, NaN, 0], ...Array(4).fill([0, 0, 0, 0])];
+    assert.throws(() => createDisturbanceEvaluator({ disturbancePolynomials }), /четыре числовых коэффициента/);
 });
 
 test('Решатель воспроизводит аналитическое решение при квадратичном возмущении', () => {

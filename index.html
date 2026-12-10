@@ -90,29 +90,40 @@
         <section id="disturbances" role="tabpanel" aria-labelledby="disturbances-tab" hidden>
             <article class="card">
                 <div class="card-heading">
-                    <div><h2>Возмущения ζᵢ(t)</h2><p>Границы профилей в диапазоне [0, 1].</p></div>
-                    <button class="secondary-button" type="button" id="reset-disturbances">Сбросить профили</button>
+                    <div><h2>Возмущения ζᵢ(t)</h2><p>Значения ζᵢ(t) от 0 до 1.</p></div>
+                    <div class="disturbance-editor-actions">
+                        <label class="field">Способ задания
+                            <select id="disturbance-mode">
+                                <option value="polynomial">Полиномы</option>
+                                <option value="profile">Готовые профили</option>
+                            </select>
+                        </label>
+                        <button class="secondary-button" type="button" id="reset-disturbances">Сбросить</button>
+                    </div>
                 </div>
                 <div class="equation disturbance-equation" aria-label="Общая формула возмущений">
                     <span id="disturbance-time-formula">τ = (t − t₀) / (t₁ − t₀)</span>
-                    <span>ζᵢ(t) = Lᵢ + (Uᵢ − Lᵢ) · gᵢ(τ)</span>
+                    <span id="disturbance-profile-formula" hidden>ζᵢ(t) = Lᵢ + (Uᵢ − Lᵢ) · gᵢ(τ)</span>
                 </div>
-                <div class="table-scroll">
-                    <table class="input-table disturbance-table">
-                        <thead>
-                            <tr>
-                                <th scope="col">Фактор и формула ζᵢ(t)</th>
-                                <th scope="col">Нижняя граница Lᵢ</th>
-                                <th scope="col">Верхняя граница Uᵢ</th>
-                            </tr>
-                        </thead>
-                        <tbody id="disturbance-rows"></tbody>
-                    </table>
+                <ul id="disturbance-polynomials" class="polynomials"></ul>
+                <div id="disturbance-profile-editor" hidden>
+                    <div class="table-scroll">
+                        <table class="input-table disturbance-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Фактор и формула ζᵢ(t)</th>
+                                    <th scope="col">Нижняя граница Lᵢ</th>
+                                    <th scope="col">Верхняя граница Uᵢ</th>
+                                </tr>
+                            </thead>
+                            <tbody id="disturbance-rows"></tbody>
+                        </table>
+                    </div>
+                    <details class="disturbance-scale">
+                        <summary>Преобразование словесной оценки</summary>
+                        <p>Для нечёткой оценки с границами a, c и пиком b числовое значение равно (a + b + c) / 3.</p>
+                    </details>
                 </div>
-                <details class="disturbance-scale">
-                    <summary>Преобразование словесной оценки</summary>
-                    <p>Для нечёткой оценки с границами a, c и пиком b числовое значение равно (a + b + c) / 3.</p>
-                </details>
                 <div class="disturbance-chart-controls">
                     <div id="disturbance-series" role="group" aria-label="Линии графика возмущений"></div>
                     <label><input id="disturbance-zoom" type="checkbox"> Приблизить по Y</label>
