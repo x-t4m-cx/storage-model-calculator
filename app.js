@@ -159,7 +159,7 @@ function renderPolynomial({ id, variable }) {
     }
 
     COEFFICIENTS.forEach((power, index) => {
-        const label = power === 0 ? 'Свободный член' : `Коэффициент при степени ${power}`;
+        const label = power === 0 ? 'Свободный член' : `Коэффициент при ${argument} в степени ${power}`;
         const input = numberInput(coefficients[id][index], `${label} для ${name}`);
         input.addEventListener('input', () => {
             coefficients[id][index] = input.valueAsNumber;
@@ -167,10 +167,15 @@ function renderPolynomial({ id, variable }) {
         });
 
         const term = make('span', undefined, 'polynomial-term');
-        if (index > 0) term.append(' + ');
+        if (index > 0) term.append(make('span', '+'));
         term.append(input);
-        if (power > 0) term.append(argument);
-        if (power > 1) term.append(make('sup', power));
+        if (power > 0) {
+            const suffix = make('span', 'X', 'polynomial-power');
+            suffix.append(make('sub', variable));
+            if (power > 1) suffix.append(make('sup', power));
+            suffix.setAttribute('aria-hidden', 'true');
+            term.append(suffix);
+        }
         row.append(term);
     });
     return row;

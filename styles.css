@@ -136,9 +136,9 @@ tbody tr:last-child > * { border-bottom: 0; }
 }
 .polynomial:last-child { border-bottom: 0; }
 .polynomial-name { min-width: 6rem; color: var(--accent-dark); }
-.polynomial-term { white-space: nowrap; }
-.polynomial-term input { width: 5.25rem; margin-inline: .25rem; }
-.polynomial-term:first-of-type input { margin-inline-start: 0; }
+.polynomial-term { display: inline-flex; align-items: baseline; gap: .3rem; white-space: nowrap; }
+.polynomial-term input { width: 5.25rem; }
+.polynomial-power { font-weight: 650; color: var(--ink); }
 .source-graph { margin-top: 1rem; }
 .source-graph img { display: block; width: min(100%, 38rem); height: auto; margin: 1rem auto 0; }
 
