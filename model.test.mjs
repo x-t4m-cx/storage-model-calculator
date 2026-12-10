@@ -65,13 +65,22 @@ test('Словесные и числовые оценки образуют об�
     fromAssessments.disturbances[10].forEach((value, index) => closeTo(value, mid[index]));
 });
 
-test('Во всех демонстрационных сценариях 14 показателей остаются в пределах [0, 1]', () => {
+function assertDemoTrajectories(states, name) {
+    assert.ok(states.every(row => row.length === 14 && row.every(value => value >= 0 && value <= 1)),
+        `Выход за [0, 1] в сценарии «${name}»`);
+    const directions = [[1, -1], [2, 1], [4, -1], [5, 1]];
+    for (const [id, direction] of directions) {
+        assert.ok(states.slice(1).every((state, index) => direction * (state[id - 1] - states[index][id - 1]) > 0),
+            `Нарушено направление X${id} в сценарии «${name}»`);
+    }
+}
+
+test('Готовые профили сохраняют диапазон и разнонаправленную динамику во всех сценариях', () => {
     for (const { name, initial } of PRESETS) {
         const result = simulate(options({ initial, outputStep: 0.01 }));
         assert.equal(result.times.length, 101);
         assert.deepEqual(result.states[0], initial);
-        assert.ok(result.states.every(row => row.length === 14 && row.every(value => value >= 0 && value <= 1)),
-            `Выход за [0, 1] в сценарии «${name}»`);
+        assertDemoTrajectories(result.states, name);
         assert.deepEqual(result.disturbances, result.times.map(time => disturbancesAt(DEFAULT_DISTURBANCES, time)));
     }
 });
@@ -91,12 +100,12 @@ test('Каждый из пяти профилей нелинеен и остаё
     assert.deepEqual(disturbancesAt(constantBounds, 0.37), Array(5).fill(0.3));
 });
 
-test('Стандартные полиномы дают допустимые значения во всех демонстрационных сценариях', () => {
+test('Стандартные полиномы сохраняют диапазон и разнонаправленную динамику во всех сценариях', () => {
     const disturbancePolynomials = DEFAULT_DISTURBANCE_POLYNOMIALS;
     const evaluate = createDisturbanceEvaluator({ disturbancePolynomials });
-    for (const { initial } of PRESETS) {
+    for (const { initial, name } of PRESETS) {
         const result = simulate(options({ initial, disturbancePolynomials, outputStep: 0.01 }));
-        assert.ok(result.states.every(row => row.every(value => value >= 0 && value <= 1)));
+        assertDemoTrajectories(result.states, name);
         assert.deepEqual(result.disturbances, result.times.map(evaluate));
     }
 });

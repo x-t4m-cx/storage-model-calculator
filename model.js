@@ -47,7 +47,7 @@ export const DISTURBANCES = [
     {
         description: 'Увеличение количества новых стандартов при реализации решений Open Source',
         shapeFormula: 'sin²(π · τ − π/6)',
-        bounds: [0.05, 0.34],
+        bounds: [0.02, 0.136],
         shape: time => Math.sin(Math.PI * time - PHASE) ** 2
     }
 ];
@@ -58,7 +58,7 @@ export const DEFAULT_DISTURBANCE_POLYNOMIALS = [
     [0.55, -0.70, 0.18, 0.10],
     [0, -0.085, 0.105, 0.01],
     [0, 0.024, 0.096, 0],
-    [-0.75, 1, -0.2, 0.12]
+    [-0.4125, 0.55, -0.11, 0.066]
 ];
 
 // В документе функции принадлежности не заданы. Здесь используются демонстрационные нечёткие числа.
@@ -139,7 +139,20 @@ export const FUNCTION_COUNT = 150;
 export const COEFFICIENTS = [3, 2, 1, 0];
 
 export function defaultCoefficients(id) {
-    return FIXED_FUNCTIONS.has(id) ? [0, 0, 0, 1] : [0, 0, 0.15, 0.38];
+    if (FIXED_FUNCTIONS.has(id)) {
+        return [0, 0, 0, 1];
+    }
+    // Демонстрационные настройки положительных вкладов в качество и доступность.
+    if (id >= 15 && id <= 28) {
+        return [0, 0, 0.025, 0.96];
+    }
+    if (id >= 57 && id <= 61) {
+        return [0, 0, 0.04, 0.85];
+    }
+    if (id === 47 || id === 48) {
+        return [0, 0, 0.1, 0.25];
+    }
+    return [0, 0, 0.15, 0.38];
 }
 
 export function createCoefficients() {
