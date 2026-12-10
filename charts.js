@@ -8,6 +8,7 @@ const GRID_COLOR = '#e7eaf3';
 const AXIS_COLOR = '#b7c0d5';
 const SERIES_LABEL_FONT = '700 14px system-ui, sans-serif';
 const SERIES_LABEL_GAP = 19;
+const UNIT_TICKS = Array.from({ length: 11 }, (_, index) => index / 10);
 const axisFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 4 });
 
 function axisLabel(value) {
@@ -66,7 +67,33 @@ function valueTicks([min, max]) {
     return Array.from({ length: last - first + 1 }, (_, index) => (first + index) * step);
 }
 
-function drawAxes(context, bounds, range, firstTime, lastTime, ticks) {
+function drawTimeTicks(context, { bounds, firstTime, lastTime, unitGrid }) {
+    const { left, top, right, bottom } = bounds;
+    const width = right - left;
+    const divisions = unitGrid
+        ? [20, 10, 5, 2].find(count => width / count >= 46) ?? 2
+        : Math.max(2, Math.min(5, Math.floor(width / 58)));
+    const tilted = unitGrid && divisions >= 10;
+    context.textAlign = 'center';
+    for (let tick = 0; tick <= divisions; tick++) {
+        const ratio = tick / divisions;
+        const x = left + ratio * width;
+        const label = axisLabel(firstTime + ratio * (lastTime - firstTime));
+        line(context, x, top, x, bottom, GRID_COLOR);
+        if (tilted) {
+            context.save();
+            context.translate(x, bottom + 12);
+            context.rotate(-Math.PI / 4);
+            context.textAlign = 'right';
+            context.fillText(label, 0, 0);
+            context.restore();
+        } else {
+            context.fillText(label, x, bottom + 16);
+        }
+    }
+}
+
+function drawAxes(context, { bounds, range, firstTime, lastTime, ticks, unitGrid }) {
     const { left, top, right, bottom } = bounds;
     context.fillStyle = LABEL_COLOR;
     context.textBaseline = 'middle';
@@ -77,16 +104,19 @@ function drawAxes(context, bounds, range, firstTime, lastTime, ticks) {
         line(context, left, y, right, y, value === 0 ? AXIS_COLOR : GRID_COLOR);
         context.fillText(axisLabel(value), left - 8, y);
     });
-    const timeDivisions = Math.max(2, Math.min(5, Math.floor((right - left) / 58)));
-    context.textAlign = 'center';
-    for (let tick = 0; tick <= timeDivisions; tick++) {
-        const ratio = tick / timeDivisions;
-        const x = left + ratio * (right - left);
-        line(context, x, top, x, bottom, GRID_COLOR);
-        context.fillText(axisLabel(firstTime + ratio * (lastTime - firstTime)), x, bottom + 16);
-    }
+    drawTimeTicks(context, { bounds, firstTime, lastTime, unitGrid });
     line(context, left, top, left, bottom, AXIS_COLOR);
     line(context, left, bottom, right, bottom, AXIS_COLOR);
+    if (unitGrid) {
+        context.textAlign = 'center';
+        context.fillText('Время', (left + right) / 2, bottom + 47);
+        context.save();
+        context.translate(12, (top + bottom) / 2);
+        context.rotate(-Math.PI / 2);
+        context.fillText('Значение (0–1)', 0, 0);
+        context.restore();
+        return;
+    }
     context.textAlign = 'right';
     context.fillText('Время t', right, bottom + 33);
 }
@@ -135,7 +165,8 @@ function drawSeriesLabels(context, series, bounds, scaleY) {
     });
 }
 
-export function drawLineChart(canvas, times, series, { cursor = null, fixedRange = null, labelSeries = false } = {}) {
+export function drawLineChart(canvas, times, series, options = {}) {
+    const { cursor = null, labelSeries = false, unitGrid = false } = options;
     const drawing = surface(canvas);
     if (!drawing) {
         return null;
@@ -147,9 +178,10 @@ export function drawLineChart(canvas, times, series, { cursor = null, fixedRange
         context.fillText('Выберите показатели для графика.', width / 2, height / 2);
         return null;
     }
-    const range = lineRange(series, fixedRange);
-    const ticks = valueTicks(range);
-    const left = Math.max(...ticks.map(value => context.measureText(axisLabel(value)).width)) + 18;
+    const range = lineRange(series, unitGrid ? [0, 1] : null);
+    const ticks = unitGrid ? UNIT_TICKS : valueTicks(range);
+    const axisWidth = Math.max(...ticks.map(value => context.measureText(axisLabel(value)).width));
+    const left = axisWidth + (unitGrid ? 36 : 18);
     let labelSpace = 25;
     if (labelSeries) {
         context.save();
@@ -157,11 +189,11 @@ export function drawLineChart(canvas, times, series, { cursor = null, fixedRange
         labelSpace = Math.ceil(Math.max(...series.map(({ label }) => context.measureText(label).width))) + 24;
         context.restore();
     }
-    const bounds = { left, right: width - labelSpace, top: 16, bottom: height - 46 };
+    const bounds = { left, right: width - labelSpace, top: 16, bottom: height - (unitGrid ? 60 : 46) };
     const scaleX = value => left + (value - times[0]) / (times.at(-1) - times[0]) * (bounds.right - left);
     const scaleY = value => bounds.bottom
         - ((value - range[0]) / (range[1] - range[0])) * (bounds.bottom - bounds.top);
-    drawAxes(context, bounds, range, times[0], times.at(-1), ticks);
+    drawAxes(context, { bounds, range, firstTime: times[0], lastTime: times.at(-1), ticks, unitGrid });
     drawSeries(context, series, times, scaleX, scaleY);
     if (cursor !== null) {
         const x = scaleX(times[cursor]);

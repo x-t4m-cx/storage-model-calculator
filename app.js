@@ -23,8 +23,16 @@ const dynamics = {
 };
 const LINE_PATTERNS = [[], [6, 3], [2, 3], [8, 3, 2, 3]];
 const disturbances = {
-    canvas: byId('disturbance-chart'), readout: byId('disturbance-readout'), cursor: null, range: [0, 1]
+    canvas: byId('disturbance-chart'), readout: byId('disturbance-readout'),
+    cursor: null, labelSeries: true, unitGrid: true
 };
+const DISTURBANCE_STYLES = [
+    { color: '#181818', dash: [] },
+    { color: '#181818', dash: [7, 4] },
+    { color: '#181818', dash: [2, 3] },
+    { color: '#626262', dash: [] },
+    { color: '#626262', dash: [7, 4] }
+];
 const stateCanvas = byId('state-chart');
 const stateSlider = byId('state-index');
 const selected = new Set([0, 1, 3, 4]);
@@ -112,7 +120,6 @@ function renderDisturbanceInputs() {
             numberInput(value, `${name} при ${endpoint === 0 ? 't₀' : 't₁'}`, 0, 1));
         row.append(rowHeading(name, description), ...endpoints.map(inputCell));
         byId('disturbance-rows').append(row);
-        byId('disturbance-legend').append(legendEntry(name, COLORS[index]));
         return endpoints;
     });
 }
@@ -222,7 +229,7 @@ function renderLine(graph) {
     if (!graph.data) return;
     const { times, series } = graph.data;
     graph.bounds = drawLineChart(graph.canvas, times, series, {
-        cursor: graph.cursor, fixedRange: graph.range, labelSeries: graph.labelSeries
+        cursor: graph.cursor, labelSeries: graph.labelSeries, unitGrid: graph.unitGrid
     });
     graph.readout.textContent = graph.cursor === null ? '' : [
         `t = ${timeFormat.format(times[graph.cursor])}`,
@@ -275,6 +282,7 @@ function refreshDisturbances() {
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start ||
         profiles.flat().some(value => !Number.isFinite(value) || value < 0 || value > 1)) {
         disturbances.data = null;
+        disturbances.bounds = null;
         disturbances.canvas.width = disturbances.canvas.width;
         disturbances.readout.textContent = 'Для графика укажите корректный интервал и значения от 0 до 1.';
         return;
@@ -284,7 +292,7 @@ function refreshDisturbances() {
     disturbances.data = {
         times: fractions.map(fraction => start + (end - start) * fraction),
         series: DISTURBANCES.map((description, index) => ({
-            label: symbol('ζ', index + 1), color: COLORS[index], values: samples.map(sample => sample[index])
+            label: symbol('ζ', index + 1), ...DISTURBANCE_STYLES[index], values: samples.map(sample => sample[index])
         }))
     };
     renderLine(disturbances);

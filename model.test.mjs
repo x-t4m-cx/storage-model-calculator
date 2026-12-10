@@ -126,3 +126,34 @@ test('Подписи всех 14 траекторий помещаются на 
             segment.color === color && segment.from.x === right && segment.to.y === y + 3));
     });
 });
+
+test('График возмущений подписывает факторы и сохраняет всю шкалу от 0 до 1', () => {
+    const printed = [];
+    const appliedDashes = [];
+    const context = {
+        setTransform() {}, save() {}, restore() {}, translate() {}, rotate() {},
+        beginPath() {}, stroke() {}, moveTo() {}, lineTo() {},
+        setLineDash(dash) { appliedDashes.push(dash); },
+        measureText(text) { return { width: text.length * 8 }; },
+        fillText(text, x, y) { printed.push({ text, x, y }); }
+    };
+    const canvas = {
+        getBoundingClientRect: () => ({ width: 1000, height: 390 }),
+        getContext: () => context
+    };
+    const series = [
+        { label: 'ζ₁', color: '#181818', dash: [], values: [0.02, 0.1] },
+        { label: 'ζ₂', color: '#626262', dash: [7, 4], values: [0.1, 0.02] }
+    ];
+    const { top, bottom, left, right } = drawLineChart(canvas, [2, 4], series, {
+        unitGrid: true, labelSeries: true
+    });
+    const valueLabels = printed.filter(({ x }) => x === left - 8);
+    assert.equal(valueLabels.length, 11);
+    assert.deepEqual(valueLabels[0], { text: '0', x: left - 8, y: bottom });
+    assert.deepEqual(valueLabels.at(-1), { text: '1', x: left - 8, y: top });
+    assert.deepEqual(printed.filter(({ x }) => x > right).map(({ text }) => text), ['ζ₁', 'ζ₂']);
+    assert.ok(printed.some(({ text }) => text === 'Значение (0–1)'));
+    assert.ok(printed.some(({ text }) => text === '4'));
+    assert.deepEqual(appliedDashes, [[], [7, 4], []]);
+});
