@@ -102,7 +102,8 @@ test('Каждый из пяти профилей нелинеен и остаё
 
 test('Стандартные полиномы сохраняют диапазон и разнонаправленную динамику во всех сценариях', () => {
     const disturbancePolynomials = DEFAULT_DISTURBANCE_POLYNOMIALS;
-    const evaluate = createDisturbanceEvaluator({ disturbancePolynomials });
+    const { evaluate, scales } = createDisturbanceEvaluator({ disturbancePolynomials });
+    assert.ok(scales.every(scale => scale === null));
     for (const { initial, name } of PRESETS) {
         const result = simulate(options({ initial, disturbancePolynomials, outputStep: 0.01 }));
         assertDemoTrajectories(result.states, name);
@@ -134,7 +135,7 @@ test('Полином вычисляется по фактическому вре
     const disturbancePolynomials = [[0.05, 0, 0, 0], ...Array(4).fill([0, 0, 0, 0])];
     const start = 2;
     const end = 2.3;
-    const evaluate = createDisturbanceEvaluator({ start, end, disturbancePolynomials });
+    const { evaluate } = createDisturbanceEvaluator({ start, end, disturbancePolynomials });
     closeTo(evaluate(start)[0], 0.4);
     closeTo(evaluate(2.15)[0], 0.05 * 2.15 ** 3);
     const coefficients = createCoefficients().map(() => [0, 0, 0, 1]);
@@ -142,16 +143,35 @@ test('Полином вычисляется по фактическому вре
     const integral = 0.05 * (end ** 4 - start ** 4) / 4;
     closeTo(result.states.at(-1)[13], result.states[0][13] + (end - start) - integral);
     assert.deepEqual(result.disturbances, result.times.map(evaluate));
-    assert.throws(() => createDisturbanceEvaluator({ start, end: 3, disturbancePolynomials }), /ζ1 выходит за/);
+    const extended = createDisturbanceEvaluator({ start, end: 3, disturbancePolynomials });
+    closeTo(extended.scales[0].upper, 1.35);
+    closeTo(extended.evaluate(3)[0], 1);
 });
 
-test('Полиномы с допустимыми концами и выходом за диапазон внутри интервала отклоняются', () => {
+test('Для масштабирования полиномов учитываются внутренние экстремумы', () => {
     for (const polynomial of [[0, -4, 4, 0.1], [0.1, 4, -4, 0.8]]) {
         const disturbancePolynomials = [polynomial, ...Array(4).fill([0, 0, 0, 0])];
-        assert.throws(() => createDisturbanceEvaluator({ disturbancePolynomials }), /ζ1 выходит за/);
+        const { evaluate, scales } = createDisturbanceEvaluator({ disturbancePolynomials });
+        assert.ok(scales[0]);
+        assert.equal(scales[1], null);
+        const values = Array.from({ length: 101 }, (_, index) => evaluate(index / 100)[0]);
+        assert.ok(values.every(value => value >= 0 && value <= 1));
     }
     const disturbancePolynomials = [[0, 0, NaN, 0], ...Array(4).fill([0, 0, 0, 0])];
     assert.throws(() => createDisturbanceEvaluator({ disturbancePolynomials }), /четыре числовых коэффициента/);
+});
+
+test('Большие коэффициенты допускают полный расчёт с общими для графика и решателя значениями ζ', () => {
+    const cubic = [35, 22, 10, 8];
+    const disturbancePolynomials = DEFAULT_DISTURBANCE_POLYNOMIALS.map((row, i) =>
+        i < cubic.length ? [cubic[i], ...row.slice(1)] : row);
+    const { evaluate, scales } = createDisturbanceEvaluator({ disturbancePolynomials });
+    assert.equal(scales.filter(Boolean).length, 4);
+    closeTo(evaluate(0.5)[0], (35 * 0.5 ** 3 + 0.15 * 0.5 ** 2 + 0.02) / 35.17);
+    const result = simulate(options({ disturbancePolynomials }));
+    assert.equal(result.times.at(-1), 1);
+    assert.deepEqual(result.disturbances, result.times.map(evaluate));
+    assert.ok(result.states.every(row => row.every(Number.isFinite)));
 });
 
 test('Решатель воспроизводит аналитическое решение при квадратичном возмущении', () => {

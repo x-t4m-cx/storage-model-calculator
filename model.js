@@ -215,30 +215,54 @@ function stationaryPoints([a, b, c]) {
     return root === 0 ? [0] : [root / quadratic, constant / root];
 }
 
-function validateDisturbancePolynomial(coefficients, index, { start, end }) {
+function disturbancePolynomialScale(coefficients, index, { start, end }) {
     if (!Array.isArray(coefficients) || coefficients.length !== 4 || !coefficients.every(Number.isFinite)) {
         throw new Error(`Введите четыре числовых коэффициента для ζ${index + 1}.`);
     }
     const points = [start, end, ...stationaryPoints(coefficients).filter(time => time > start && time < end)];
-    const tolerance = 16 * Number.EPSILON;
-    if (points.some(time => {
-        const value = polynomialValue(coefficients, time);
-        return !Number.isFinite(value) || value < -tolerance || value > 1 + tolerance;
-    })) {
-        throw new Error(`Полином ζ${index + 1} выходит за [0, 1]. Измените коэффициенты.`);
+    const values = points.map(time => polynomialValue(coefficients, time));
+    if (!values.every(Number.isFinite)) {
+        throw new Error(`Значения полинома ζ${index + 1} слишком велики для численного расчёта.`);
     }
+    const tolerance = 16 * Number.EPSILON;
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const lower = min < -tolerance ? min : 0;
+    const upper = max > 1 + tolerance ? max : 1;
+    return lower === 0 && upper === 1 ? null : { lower, upper };
+}
+
+function scaleDisturbance(value, scale) {
+    if (scale) {
+        const { lower, upper } = scale;
+        const span = upper - lower;
+        if (Number.isFinite(span)) {
+            value = (value - lower) / span;
+        } else {
+            const divisor = Math.max(-lower, upper);
+            value = (value / divisor - lower / divisor) / (upper / divisor - lower / divisor);
+        }
+    }
+    return Math.max(0, Math.min(1, value));
 }
 
 export function createDisturbanceEvaluator({ start = 0, end = 1, disturbanceProfiles, disturbancePolynomials }) {
     if (disturbancePolynomials === undefined) {
         const profiles = resolveDisturbanceProfiles(disturbanceProfiles);
-        return time => disturbancesAt(profiles, (time - start) / (end - start));
+        return { evaluate: time => disturbancesAt(profiles, (time - start) / (end - start)), scales: [] };
     }
     if (!Array.isArray(disturbancePolynomials) || disturbancePolynomials.length !== DISTURBANCES.length) {
         throw new Error('Задайте пять полиномов возмущений.');
     }
-    disturbancePolynomials.forEach((row, index) => validateDisturbancePolynomial(row, index, { start, end }));
-    return time => disturbancePolynomials.map(row => Math.max(0, Math.min(1, polynomialValue(row, time))));
+    const scales = disturbancePolynomials.map((row, index) => disturbancePolynomialScale(row, index, { start, end }));
+    return {
+        scales,
+        evaluate: time => {
+            const boundedTime = Math.max(start, Math.min(end, time));
+            return disturbancePolynomials.map((row, index) =>
+                scaleDisturbance(polynomialValue(row, boundedTime), scales[index]));
+        }
+    };
 }
 
 function evaluateTerm(term, state, disturbances, coefficients) {
@@ -329,7 +353,7 @@ function integrateInterval(state, start, end, count, rate) {
 export function simulate(options) {
     const { start, end, outputStep, initial, normalizers, coefficients, upperLimits = DEFAULT_UPPER_LIMITS } = options;
     validate({ ...options, upperLimits });
-    const evaluateDisturbances = createDisturbanceEvaluator(options);
+    const { evaluate: evaluateDisturbances } = createDisturbanceEvaluator(options);
     const times = outputTimes(start, end, outputStep);
     const subdivisions = times.slice(1).map((time, index) =>
         Math.max(1, Math.ceil((time - times[index]) / INNER_STEP - 1e-10)));

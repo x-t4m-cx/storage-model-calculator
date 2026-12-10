@@ -245,11 +245,16 @@ function renderDisturbancePolynomials() {
         const name = `${symbol('ζ', index + 1)}(${argument})`;
         const row = make('li', undefined, 'polynomial');
         row.append(make('span', description, 'disturbance-polynomial-label'));
-        row.append(make('strong', `${name} =`, 'polynomial-name'));
+        const heading = make('strong', `${name} =`, 'polynomial-name');
+        row.append(heading);
         list.append(row);
-        return appendPolynomialTerms({
+        const inputs = appendPolynomialTerms({
             row, name, argument, values: DEFAULT_DISTURBANCE_POLYNOMIALS[index]
         });
+        const note = make('span', undefined, 'disturbance-polynomial-label');
+        note.hidden = true;
+        row.append(note);
+        return { inputs, heading, name, note };
     });
 }
 
@@ -260,7 +265,8 @@ function readDisturbanceOptions() {
         return { disturbanceProfiles: readDisturbanceProfiles() };
     }
     return {
-        disturbancePolynomials: disturbancePolynomialInputs.map(row => row.map(input => input.valueAsNumber))
+        disturbancePolynomials: disturbancePolynomialInputs.map(({ inputs }) =>
+            inputs.map(input => input.valueAsNumber))
     };
 }
 
@@ -370,6 +376,19 @@ function renderDisturbanceProfiles(start, end, evaluate) {
     renderLine(disturbances);
 }
 
+function showDisturbanceScales(scales) {
+    disturbancePolynomialInputs.forEach(({ heading, name, note }, index) => {
+        const scale = scales[index];
+        const polynomial = `${symbol('P', index + 1)}(t)`;
+        heading.textContent = `${scale ? polynomial : name} =`;
+        note.hidden = !scale;
+        note.textContent = scale
+            ? `${name} = (${polynomial} − L) / (U − L), L = ${timeFormat.format(scale.lower)}` +
+                `, U = ${timeFormat.format(scale.upper)}`
+            : '';
+    });
+}
+
 function refreshDisturbances() {
     const start = byId('start').valueAsNumber;
     const end = byId('end').valueAsNumber;
@@ -379,6 +398,7 @@ function refreshDisturbances() {
     if (useProfiles) updateDisturbanceFormulas(options.disturbanceProfiles);
     disturbances.cursor = null;
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
+        showDisturbanceScales([]);
         timeFormula.textContent = useProfiles ? 's(t) = (t − t₀) / (t₁ − t₀)' : 't ∈ [t₀, t₁]';
         clearDisturbanceChart('Укажите 0 ≤ t₀ < t₁.');
         return;
@@ -389,8 +409,11 @@ function refreshDisturbances() {
         ? `s(t) = (t − ${lower}) / (${upper} − ${lower})`
         : `t ∈ [${lower}; ${upper}]`;
     try {
-        renderDisturbanceProfiles(start, end, createDisturbanceEvaluator({ start, end, ...options }));
+        const { evaluate, scales } = createDisturbanceEvaluator({ start, end, ...options });
+        showDisturbanceScales(scales);
+        renderDisturbanceProfiles(start, end, evaluate);
     } catch (error) {
+        showDisturbanceScales([]);
         clearDisturbanceChart(error.message);
     }
 }
@@ -604,7 +627,7 @@ function resetDisturbanceEditor() {
             });
         });
     } else {
-        disturbancePolynomialInputs.forEach((inputs, index) => {
+        disturbancePolynomialInputs.forEach(({ inputs }, index) => {
             inputs.forEach((input, degree) => { input.value = DEFAULT_DISTURBANCE_POLYNOMIALS[index][degree]; });
         });
     }
