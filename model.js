@@ -16,12 +16,45 @@ export const INDICATORS = [
 ].map(([short, description], index) => ({ id: index + 1, short, description }));
 
 export const DISTURBANCES = [
-    'Увеличение числа источников новых данных для интеграции с хранилищем',
-    'Частота изменения периодов сдачи финансовой отчётности',
-    'Сокращение квалифицированной поддержки вендора из-за санкций',
-    'Рост интенсивности перехода на Open Source',
-    'Увеличение числа новых стандартов при внедрении Open Source'
+    'Увеличение количества источников новых данных для интеграции с данными хранилища',
+    'Частота изменения периодов сдачи финансовой отчётности предприятия',
+    'Сокращение квалифицированной поддержки вендора из-за ужесточения санкций',
+    'Рост интенсивности перехода на решения Open Source при развитии хранилища данных',
+    'Увеличение количества новых стандартов при реализации решений Open Source'
 ];
+
+// В документе функции принадлежности не заданы. Здесь используются демонстрационные нечёткие числа.
+export const DISTURBANCE_LEVELS = [
+    { id: 'none', label: 'Отсутствует', triangle: [0, 0, 0] },
+    { id: 'low', label: 'Слабое', triangle: [0, 0.15, 0.30] },
+    { id: 'medium', label: 'Умеренное', triangle: [0.25, 0.50, 0.75] },
+    { id: 'high', label: 'Сильное', triangle: [0.70, 0.85, 1] },
+    { id: 'maximum', label: 'Предельное', triangle: [1, 1, 1] }
+];
+
+export function disturbanceValue(assessment) {
+    if (typeof assessment === 'number') {
+        return assessment;
+    }
+    const level = DISTURBANCE_LEVELS.find(({ id }) => id === assessment);
+    if (!level) {
+        return NaN;
+    }
+    const [left, peak, right] = level.triangle;
+    return (left + peak + right) / 3;
+}
+
+export function resolveDisturbanceProfiles(profiles) {
+    if (!Array.isArray(profiles) || profiles.length !== DISTURBANCES.length ||
+        !profiles.every(profile => Array.isArray(profile) && profile.length === 2)) {
+        throw new Error('Для каждого из пяти возмущений нужны оценки при t₀ и t₁.');
+    }
+    const resolved = profiles.map(profile => profile.map(disturbanceValue));
+    if (!resolved.flat().every(isUnitValue)) {
+        throw new Error('Для каждого из пяти возмущений выберите оценку или введите число от 0 до 1.');
+    }
+    return resolved;
+}
 
 const ALL = INDICATORS.map(({ id }) => id);
 const sum = (...indices) => ({ factors: [], disturbances: indices });
@@ -134,7 +167,7 @@ function isUnitValue(value) {
     return Number.isFinite(value) && value >= 0 && value <= 1;
 }
 
-function validate({ start, end, outputStep, initial, normalizers, disturbanceProfiles, coefficients }) {
+function validate({ start, end, outputStep, initial, normalizers, coefficients }) {
     if (![start, end, outputStep].every(Number.isFinite) || start < 0 || end <= start || outputStep <= 0) {
         throw new Error('Укажите 0 ≤ начало < конец и положительный шаг вывода.');
     }
@@ -144,10 +177,6 @@ function validate({ start, end, outputStep, initial, normalizers, disturbancePro
     if (normalizers.length !== INDICATORS.length ||
         !normalizers.every(value => Number.isFinite(value) && value > 0)) {
         throw new Error('Укажите 14 положительных нормировочных значений.');
-    }
-    if (disturbanceProfiles.length !== DISTURBANCES.length ||
-        !disturbanceProfiles.every(profile => profile.length === 2 && profile.every(isUnitValue))) {
-        throw new Error('Задайте начальное и конечное значение от 0 до 1 для каждого из пяти возмущений.');
     }
     if (coefficients.length !== FUNCTION_COUNT + 1 ||
         !coefficients.slice(1).every(row => row.length === 4 && row.every(Number.isFinite))) {
@@ -186,6 +215,7 @@ function integrateInterval(state, start, end, count, rate) {
 export function simulate(options) {
     validate(options);
     const { start, end, outputStep, initial, normalizers, disturbanceProfiles, coefficients } = options;
+    const profiles = resolveDisturbanceProfiles(disturbanceProfiles);
     const times = outputTimes(start, end, outputStep);
     const subdivisions = times.slice(1).map((time, index) =>
         Math.max(1, Math.ceil((time - times[index]) / INNER_STEP - 1e-10)));
@@ -194,7 +224,7 @@ export function simulate(options) {
     }
     const effectiveCoefficients = coefficients.map((row, id) =>
         FIXED_FUNCTIONS.has(id) ? defaultCoefficients(id) : row);
-    const disturbances = time => disturbancesAt(disturbanceProfiles, (time - start) / (end - start));
+    const disturbances = time => disturbancesAt(profiles, (time - start) / (end - start));
     const rate = (time, state) => derivatives(state, disturbances(time), normalizers, effectiveCoefficients);
     const states = [initial.slice()];
     subdivisions.forEach((count, index) => {

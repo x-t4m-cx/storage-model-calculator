@@ -1,6 +1,7 @@
 import {
-    COEFFICIENTS, DEFAULT_DISTURBANCES, DISTURBANCES, EQUATIONS, FIXED_FUNCTIONS,
-    INDICATORS, PRESETS, createCoefficients, defaultCoefficients, disturbancesAt, simulate
+    COEFFICIENTS, DEFAULT_DISTURBANCES, DISTURBANCES, DISTURBANCE_LEVELS, EQUATIONS, FIXED_FUNCTIONS,
+    INDICATORS, PRESETS, createCoefficients, defaultCoefficients, disturbanceValue, disturbancesAt,
+    resolveDisturbanceProfiles, simulate
 } from './model.js';
 import { COLORS, drawLineChart, drawRadar, nearestIndex } from './charts.js';
 
@@ -112,13 +113,28 @@ function renderInitialInputs() {
     return rows;
 }
 
+function disturbanceEndpoint(name, time, value) {
+    const choice = make('select');
+    choice.setAttribute('aria-label', `Оценка ${name} при ${time}`);
+    choice.append(option('number', 'Число'));
+    DISTURBANCE_LEVELS.forEach(({ id, label }) => {
+        choice.append(option(id, `${label} · ${standardFormat.format(disturbanceValue(id))}`));
+    });
+    choice.value = 'number';
+    const input = numberInput(value, `Значение ${name} при ${time}`, 0, 1);
+    choice.addEventListener('input', () => { input.hidden = choice.value !== 'number'; });
+    const controls = make('div', undefined, 'disturbance-input');
+    controls.append(choice, input);
+    return { controls, choice, input };
+}
+
 function renderDisturbanceInputs() {
     return DISTURBANCES.map((description, index) => {
         const name = symbol('ζ', index + 1);
         const row = make('tr');
         const endpoints = DEFAULT_DISTURBANCES[index].map((value, endpoint) =>
-            numberInput(value, `${name} при ${endpoint === 0 ? 't₀' : 't₁'}`, 0, 1));
-        row.append(rowHeading(name, description), ...endpoints.map(inputCell));
+            disturbanceEndpoint(name, endpoint === 0 ? 't₀' : 't₁', value));
+        row.append(rowHeading(name, description), ...endpoints.map(({ controls }) => inputCell(controls)));
         byId('disturbance-rows').append(row);
         return endpoints;
     });
@@ -126,6 +142,11 @@ function renderDisturbanceInputs() {
 
 const initialInputs = renderInitialInputs();
 const disturbanceInputs = renderDisturbanceInputs();
+
+function readDisturbanceProfiles() {
+    return disturbanceInputs.map(endpoints =>
+        endpoints.map(({ choice, input }) => choice.value === 'number' ? input.valueAsNumber : choice.value));
+}
 
 function factorsOf(equation) {
     return [...equation.gain.factors, ...equation.losses.flatMap(term => term.factors)];
@@ -274,19 +295,14 @@ function refreshDynamics() {
     renderLine(dynamics);
 }
 
-function refreshDisturbances() {
-    const start = byId('start').valueAsNumber;
-    const end = byId('end').valueAsNumber;
-    disturbances.cursor = null;
-    const profiles = disturbanceInputs.map(inputs => inputs.map(input => input.valueAsNumber));
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start ||
-        profiles.flat().some(value => !Number.isFinite(value) || value < 0 || value > 1)) {
-        disturbances.data = null;
-        disturbances.bounds = null;
-        disturbances.canvas.width = disturbances.canvas.width;
-        disturbances.readout.textContent = 'Для графика укажите корректный интервал и значения от 0 до 1.';
-        return;
-    }
+function clearDisturbanceChart(message) {
+    disturbances.data = null;
+    disturbances.bounds = null;
+    disturbances.canvas.width = disturbances.canvas.width;
+    disturbances.readout.textContent = message;
+}
+
+function renderDisturbanceProfiles(start, end, profiles) {
     const fractions = Array.from({ length: 101 }, (_, index) => index / 100);
     const samples = fractions.map(fraction => disturbancesAt(profiles, fraction));
     disturbances.data = {
@@ -296,6 +312,22 @@ function refreshDisturbances() {
         }))
     };
     renderLine(disturbances);
+}
+
+function refreshDisturbances() {
+    const start = byId('start').valueAsNumber;
+    const end = byId('end').valueAsNumber;
+    disturbances.cursor = null;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
+        clearDisturbanceChart('Укажите 0 ≤ t₀ < t₁.');
+        return;
+    }
+    try {
+        const profiles = resolveDisturbanceProfiles(readDisturbanceProfiles());
+        renderDisturbanceProfiles(start, end, profiles);
+    } catch (error) {
+        clearDisturbanceChart(error.message);
+    }
 }
 
 function configureSeries() {
@@ -419,7 +451,7 @@ function readOptions() {
         start: byId('start').valueAsNumber, end: byId('end').valueAsNumber, outputStep: Number(byId('step').value),
         initial: initialInputs.map(({ initial }) => initial.valueAsNumber),
         normalizers: initialInputs.map(({ normalizer }) => normalizer.valueAsNumber),
-        disturbanceProfiles: disturbanceInputs.map(inputs => inputs.map(input => input.valueAsNumber)),
+        disturbanceProfiles: readDisturbanceProfiles(),
         coefficients
     };
 }
@@ -463,7 +495,11 @@ function configureInputs() {
     ['start', 'end'].forEach(id => byId(id).addEventListener('input', refreshDisturbances));
     byId('reset-disturbances').addEventListener('click', () => {
         disturbanceInputs.forEach((inputs, index) => {
-            inputs.forEach((input, endpoint) => { input.value = DEFAULT_DISTURBANCES[index][endpoint]; });
+            inputs.forEach(({ choice, input }, endpoint) => {
+                choice.value = 'number';
+                input.hidden = false;
+                input.value = DEFAULT_DISTURBANCES[index][endpoint];
+            });
         });
         markChanged();
         refreshDisturbances();

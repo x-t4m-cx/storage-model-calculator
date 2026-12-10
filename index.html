@@ -90,15 +90,20 @@
         <section id="disturbances" role="tabpanel" aria-labelledby="disturbances-tab" hidden>
             <article class="card">
                 <div class="card-heading">
-                    <div><h2>Возмущения</h2><p>Линейная интерполяция между t₀ и t₁.</p></div>
+                    <div><h2>Возмущения ζᵢ(t)</h2><p>Шкала отношений [0, 1] · число или словесная оценка.</p></div>
                     <button class="secondary-button" type="button" id="reset-disturbances">Сбросить профили</button>
                 </div>
                 <div class="table-scroll">
-                    <table class="input-table">
-                        <thead><tr><th scope="col">Фактор</th><th scope="col">Значение<br>при t₀</th><th scope="col">Значение<br>при t₁</th></tr></thead>
+                    <table class="input-table disturbance-table">
+                        <thead><tr><th scope="col">Фактор</th><th scope="col">Оценка при t₀</th><th scope="col">Оценка при t₁</th></tr></thead>
                         <tbody id="disturbance-rows"></tbody>
                     </table>
                 </div>
+                <details class="disturbance-scale">
+                    <summary>Как рассчитывается ζᵢ(t)</summary>
+                    <p>Словесные оценки переводятся в числа по центру тяжести демонстрационных треугольных
+                        функций принадлежности. Между t₀ и t₁ используется линейная интерполяция.</p>
+                </details>
                 <div class="chart-wrap disturbance-chart-wrap">
                     <canvas id="disturbance-chart" role="img" aria-label="График возмущений ζ₁–ζ₅. Шкала от 0 до 1."></canvas>
                 </div>

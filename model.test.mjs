@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
     DEFAULT_DISTURBANCES, EQUATIONS, FIXED_FUNCTIONS, PRESETS, createCoefficients,
-    derivatives, disturbancesAt, simulate
+    derivatives, disturbanceValue, disturbancesAt, resolveDisturbanceProfiles, simulate
 } from './model.js';
 import { drawLineChart, nearestIndex } from './charts.js';
 
@@ -41,6 +41,28 @@ test('В модели сохранены знаки возмущений и об
     const expected = [-0.165, 0.275, 0.275, -0.775, 0.385, -0.11, 0.225, 0.165, 0.165,
         -0.165, -1.15, 0.385, -0.325, -0.325];
     rates.forEach((value, index) => closeTo(value, expected[index]));
+});
+
+test('В X₅ эффект ζ₅ входит и в произведение, и как отдельное вычитание', () => {
+    const coefficients = createCoefficients().map(() => [0, 0, 0, 1]);
+    coefficients[57] = [0, 0, 0, 0.25];
+    const rates = derivatives(PRESETS[0].initial, [0, 0, 0, 0, 0.6], Array(14).fill(1), coefficients);
+    closeTo(rates[4], 0.25 * 0.6 - 0.6);
+});
+
+test('Словесные и числовые оценки образуют общий числовой профиль', () => {
+    for (const [level, value] of [['none', 0], ['low', 0.15], ['medium', 0.5], ['high', 0.85], ['maximum', 1]]) {
+        closeTo(disturbanceValue(level), value);
+    }
+    const assessments = [['none', 'low'], [0.2, 'medium'], ['high', 0.05], [0, 0.1], ['low', 0]];
+    const profiles = resolveDisturbanceProfiles(assessments);
+    const mid = disturbancesAt(profiles, 0.5);
+    closeTo(mid[0], 0.075);
+    closeTo(mid[1], 0.35);
+    const fromAssessments = simulate(options({ disturbanceProfiles: assessments }));
+    const fromNumbers = simulate(options({ disturbanceProfiles: profiles }));
+    assert.deepEqual(fromAssessments, fromNumbers);
+    fromAssessments.disturbances[10].forEach((value, index) => closeTo(value, mid[index]));
 });
 
 test('Все демонстрационные сценарии дают конечные значения для 14 показателей', () => {
@@ -82,6 +104,8 @@ test('Недопустимые параметры, чрезмерная сетк
     assert.throws(() => simulate(options({ initial: Array(14).fill(-1) })), /начальных значений/);
     assert.throws(() => simulate(options({ normalizers: Array(14).fill(0) })), /положительных нормировочных/);
     assert.throws(() => simulate(options({ disturbanceProfiles: Array(5).fill([0, 2]) })), /пяти возмущений/);
+    assert.throws(() => resolveDisturbanceProfiles([[0, 1]]), /пяти возмущений/);
+    assert.throws(() => resolveDisturbanceProfiles(Array(5).fill(['unknown', 0])), /число от 0 до 1/);
     assert.throws(() => simulate(options({ coefficients: [] })), /четыре числовых коэффициента/);
     assert.throws(() => simulate(options({ outputStep: 1e-9 })), /точек вывода/);
     assert.throws(() => simulate(options({ end: 2000, outputStep: 10 })), /шагов интегрирования/);

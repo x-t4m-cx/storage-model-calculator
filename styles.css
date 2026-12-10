@@ -113,6 +113,10 @@ tbody th { font-weight: 550; font-size: .9rem; }
 tbody tr:last-child > * { border-bottom: 0; }
 .input-table td { width: 7rem; }
 .input-table input { min-width: 4.65rem; }
+.disturbance-table td { min-width: 9.5rem; width: 10.5rem; vertical-align: top; }
+.disturbance-input { display: grid; gap: .35rem; }
+.disturbance-scale { margin-top: .75rem; color: var(--muted); font-size: .875rem; }
+.disturbance-scale summary { cursor: pointer; }
 .symbol { display: inline-block; min-width: 2.7rem; color: var(--accent-dark); font-weight: 700; }
 .equation {
     padding: .9rem 1rem;
