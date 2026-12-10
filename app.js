@@ -450,6 +450,7 @@ function configureSeries() {
 
 const stateSeries = [
     { title: 'Рассчитанные', color: '#5744c4', fill: '#5744c428' },
+    { title: 'Начальные', color: '#187763', dash: [4, 3] },
     { title: 'Предельные (1)', color: '#996017', dash: [7, 4] }
 ];
 const stateLimits = INDICATORS.map(() => 1);
@@ -457,7 +458,7 @@ byId('state-legend').append(...stateSeries.map(({ title, color }) => legendEntry
 
 function renderRadar() {
     if (!result) return;
-    const values = [result.states[stateIndex], stateLimits];
+    const values = [result.states[stateIndex], result.states[0], stateLimits];
     const series = stateSeries.map((style, index) => ({ ...style, values: values[index] }));
     drawRadar(stateCanvas, INDICATORS.map(({ id }) => symbol('X', id)), series);
 }
