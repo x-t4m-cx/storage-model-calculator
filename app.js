@@ -28,7 +28,7 @@ const disturbances = {
 const stateCanvas = byId('state-chart');
 const stateSlider = byId('state-index');
 const selected = new Set([0, 1, 3, 4]);
-const coefficientTable = byId('coefficient-rows');
+const coefficientRows = byId('coefficient-rows');
 const equationSelect = byId('equation-select');
 let coefficients = createCoefficients();
 let result = null;
@@ -148,28 +148,41 @@ const EQUATION_NOTES = new Map([
     [8, 'Коэффициенты f₇₆–f₇₈ общие с X₇.']
 ]);
 
+function renderPolynomial({ id, variable }) {
+    const argument = symbol('X', variable);
+    const name = `${symbol('f', id)}(${argument})`;
+    const row = make('li', undefined, 'polynomial');
+    row.append(make('strong', `${name} =`, 'polynomial-name'));
+    if (FIXED_FUNCTIONS.has(id)) {
+        row.append(make('span', '1'));
+        return row;
+    }
+
+    COEFFICIENTS.forEach((power, index) => {
+        const label = power === 0 ? 'Свободный член' : `Коэффициент при степени ${power}`;
+        const input = numberInput(coefficients[id][index], `${label} для ${name}`);
+        input.addEventListener('input', () => {
+            coefficients[id][index] = input.valueAsNumber;
+            markChanged();
+        });
+
+        const term = make('span', undefined, 'polynomial-term');
+        if (index > 0) term.append(' + ');
+        term.append(input);
+        if (power > 0) term.append(argument);
+        if (power > 1) term.append(make('sup', power));
+        row.append(term);
+    });
+    return row;
+}
+
 function renderEquation() {
     const equation = EQUATIONS[Number(equationSelect.value) - 1];
     byId('equation-text').textContent = formula(equation);
     const note = byId('equation-note');
     note.textContent = EQUATION_NOTES.get(equation.id) ?? '';
     note.hidden = !note.textContent;
-    const rows = factorsOf(equation).map(({ id, variable }) => {
-        const row = make('tr');
-        const name = `${symbol('f', id)}(${symbol('X', variable)})`;
-        row.append(rowHeading(name, FIXED_FUNCTIONS.has(id) ? ' = 1' : ''));
-        coefficients[id].forEach((value, index) => {
-            const input = numberInput(value, `Коэффициент степени ${COEFFICIENTS[index]} для ${name}`);
-            input.readOnly = FIXED_FUNCTIONS.has(id);
-            input.addEventListener('input', () => {
-                coefficients[id][index] = input.valueAsNumber;
-                markChanged();
-            });
-            row.append(inputCell(input));
-        });
-        return row;
-    });
-    coefficientTable.replaceChildren(...rows);
+    coefficientRows.replaceChildren(...factorsOf(equation).map(renderPolynomial));
 }
 
 function exploreCoefficients(action) {
