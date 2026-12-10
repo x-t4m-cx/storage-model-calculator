@@ -239,14 +239,15 @@ function renderPolynomial({ id, variable }) {
 
 function renderDisturbancePolynomials() {
     const list = byId('disturbance-polynomials');
+    const argument = 'τ';
     return DISTURBANCES.map(({ description }, index) => {
-        const name = `${symbol('ζ', index + 1)}(t)`;
+        const name = `${symbol('ζ', index + 1)}(${argument})`;
         const row = make('li', undefined, 'polynomial');
         row.append(make('span', description, 'disturbance-polynomial-label'));
         row.append(make('strong', `${name} =`, 'polynomial-name'));
         list.append(row);
         return appendPolynomialTerms({
-            row, name, argument: 'τ', values: DEFAULT_DISTURBANCE_POLYNOMIALS[index]
+            row, name, argument, values: DEFAULT_DISTURBANCE_POLYNOMIALS[index]
         });
     });
 }
