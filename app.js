@@ -25,8 +25,9 @@ const dynamics = {
 const LINE_PATTERNS = [[], [6, 3], [2, 3], [8, 3, 2, 3]];
 const disturbances = {
     canvas: byId('disturbance-chart'), readout: byId('disturbance-readout'),
-    cursor: null, labelSeries: true, unitGrid: true
+    cursor: null, labelSeries: true, unitGrid: true, zoomY: false
 };
+const visibleDisturbances = new Set(DISTURBANCES.keys());
 const DISTURBANCE_STYLES = [
     { color: '#181818', dash: [] },
     { color: '#181818', dash: [7, 4] },
@@ -252,7 +253,7 @@ function renderLine(graph) {
     if (!graph.data) return;
     const { times, series } = graph.data;
     graph.bounds = drawLineChart(graph.canvas, times, series, {
-        cursor: graph.cursor, labelSeries: graph.labelSeries, unitGrid: graph.unitGrid
+        cursor: graph.cursor, labelSeries: graph.labelSeries, unitGrid: graph.unitGrid, zoomY: graph.zoomY
     });
     graph.readout.textContent = graph.cursor === null ? '' : [
         `t = ${timeFormat.format(times[graph.cursor])}`,
@@ -309,9 +310,9 @@ function renderDisturbanceProfiles(start, end, profiles) {
     const samples = fractions.map(fraction => disturbancesAt(profiles, fraction));
     disturbances.data = {
         times: fractions.map(fraction => start + (end - start) * fraction),
-        series: DISTURBANCES.map((_, index) => ({
+        series: DISTURBANCES.flatMap((_, index) => visibleDisturbances.has(index) ? [{
             label: symbol('ζ', index + 1), ...DISTURBANCE_STYLES[index], values: samples.map(sample => sample[index])
-        }))
+        }] : [])
     };
     renderLine(disturbances);
 }
@@ -330,6 +331,28 @@ function refreshDisturbances() {
     } catch (error) {
         clearDisturbanceChart(error.message);
     }
+}
+
+function configureDisturbanceChart() {
+    const controls = byId('disturbance-series');
+    DISTURBANCES.forEach((_, index) => {
+        const input = make('input');
+        input.type = 'checkbox';
+        input.checked = visibleDisturbances.has(index);
+        const label = make('label');
+        label.append(input, symbol('ζ', index + 1));
+        controls.append(label);
+        input.addEventListener('change', () => {
+            if (input.checked) visibleDisturbances.add(index);
+            else visibleDisturbances.delete(index);
+            refreshDisturbances();
+        });
+    });
+    const zoom = byId('disturbance-zoom');
+    zoom.addEventListener('change', () => {
+        disturbances.zoomY = zoom.checked;
+        renderLine(disturbances);
+    });
 }
 
 function configureSeries() {
@@ -515,6 +538,7 @@ function configureInputs() {
 
 configureEquations();
 configureSeries();
+configureDisturbanceChart();
 configureTabs();
 configureInputs();
 for (const graph of [dynamics, disturbances]) connectLine(graph);

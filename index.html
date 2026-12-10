@@ -104,8 +104,12 @@
                     <p>Форма профиля масштабируется по времени от t₀ до t₁ и по заданным границам.
                         При равных границах возмущение постоянно. Словесные оценки границ переводятся в числа.</p>
                 </details>
+                <div class="disturbance-chart-controls">
+                    <div id="disturbance-series" role="group" aria-label="Линии графика возмущений"></div>
+                    <label><input id="disturbance-zoom" type="checkbox"> Приблизить по Y</label>
+                </div>
                 <div class="chart-wrap disturbance-chart-wrap">
-                    <canvas id="disturbance-chart" role="img" aria-label="График возмущений ζ₁–ζ₅. Шкала от 0 до 1."></canvas>
+                    <canvas id="disturbance-chart" role="img" aria-label="График возмущений ζ₁–ζ₅ с масштабом по данным"></canvas>
                 </div>
                 <p class="chart-readout" id="disturbance-readout"></p>
             </article>

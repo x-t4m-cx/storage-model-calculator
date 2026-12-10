@@ -8,7 +8,6 @@ const GRID_COLOR = '#e7eaf3';
 const AXIS_COLOR = '#b7c0d5';
 const SERIES_LABEL_FONT = '700 14px system-ui, sans-serif';
 const SERIES_LABEL_GAP = 19;
-const UNIT_TICKS = Array.from({ length: 11 }, (_, index) => index / 10);
 const axisFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 4 });
 
 function axisLabel(value) {
@@ -41,30 +40,47 @@ function line(context, fromX, fromY, toX, toY, color) {
     context.stroke();
 }
 
-function lineRange(series, fixedRange) {
-    if (fixedRange) {
-        return fixedRange;
-    }
+function seriesExtent(series) {
     let min = Infinity;
     let max = -Infinity;
     series.forEach(({ values }) => values.forEach(value => {
         min = Math.min(min, value);
         max = Math.max(max, value);
     }));
+    return [min, max];
+}
+
+function lineRange(series) {
+    const [min, max] = seriesExtent(series);
     const margin = Math.max((max - min) * 0.1, 0.005);
     return [min - margin, max + margin];
 }
 
+function roundedStep(target) {
+    const magnitude = 10 ** Math.floor(Math.log10(target));
+    return [1, 2, 2.5, 5, 10].find(factor => factor * magnitude >= target) * magnitude;
+}
+
 function valueTicks([min, max]) {
-    const rawStep = (max - min) / 5;
-    const magnitude = 10 ** Math.floor(Math.log10(rawStep));
-    const step = [1, 2, 2.5, 5, 10].find(factor => factor * magnitude >= rawStep) * magnitude;
+    const step = roundedStep((max - min) / 5);
     if (!Number.isFinite(step) || step === 0) {
         return [min, max];
     }
     const first = Math.ceil(min / step);
     const last = Math.floor(max / step);
     return Array.from({ length: last - first + 1 }, (_, index) => (first + index) * step);
+}
+
+function disturbanceAxis(series, zoomY) {
+    const [min, max] = seriesExtent(series);
+    const margin = Math.max(0.002, (max - min) * 0.08);
+    const lower = zoomY ? Math.max(0, min - margin) : 0;
+    const upper = Math.min(1, zoomY ? max + margin : Math.max(0.01, max * 1.08));
+    const step = roundedStep((upper - lower) / 10);
+    const first = Math.floor(lower / step + 1e-10);
+    const last = Math.ceil(upper / step - 1e-10);
+    const ticks = Array.from({ length: last - first + 1 }, (_, index) => Math.min(1, (first + index) * step));
+    return { range: [ticks[0], ticks.at(-1)], ticks };
 }
 
 function drawTimeTicks(context, { bounds, firstTime, lastTime, unitGrid }) {
@@ -113,7 +129,7 @@ function drawAxes(context, { bounds, range, firstTime, lastTime, ticks, unitGrid
         context.save();
         context.translate(12, (top + bottom) / 2);
         context.rotate(-Math.PI / 2);
-        context.fillText('Значение (0–1)', 0, 0);
+        context.fillText('Значение ζ', 0, 0);
         context.restore();
         return;
     }
@@ -166,7 +182,7 @@ function drawSeriesLabels(context, series, bounds, scaleY) {
 }
 
 export function drawLineChart(canvas, times, series, options = {}) {
-    const { cursor = null, labelSeries = false, unitGrid = false } = options;
+    const { cursor = null, labelSeries = false, unitGrid = false, zoomY = false } = options;
     const drawing = surface(canvas);
     if (!drawing) {
         return null;
@@ -175,11 +191,14 @@ export function drawLineChart(canvas, times, series, options = {}) {
     if (!series.length || times.length < 2) {
         context.fillStyle = LABEL_COLOR;
         context.textAlign = 'center';
-        context.fillText('Выберите показатели для графика.', width / 2, height / 2);
+        const prompt = unitGrid ? 'Выберите возмущения для графика.' : 'Выберите показатели для графика.';
+        context.fillText(prompt, width / 2, height / 2);
         return null;
     }
-    const range = lineRange(series, unitGrid ? [0, 1] : null);
-    const ticks = unitGrid ? UNIT_TICKS : valueTicks(range);
+    const stateRange = unitGrid ? null : lineRange(series);
+    const { range, ticks } = unitGrid
+        ? disturbanceAxis(series, zoomY)
+        : { range: stateRange, ticks: valueTicks(stateRange) };
     const axisWidth = Math.max(...ticks.map(value => context.measureText(axisLabel(value)).width));
     const left = axisWidth + (unitGrid ? 36 : 18);
     let labelSpace = 25;

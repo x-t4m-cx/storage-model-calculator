@@ -23,31 +23,31 @@ export const DISTURBANCES = [
     {
         description: 'Увеличение количества источников новых данных для интеграции с данными хранилища',
         shapeLabel: 'Квадратичный рост',
-        bounds: [0, 0.15],
+        bounds: [0.02, 0.17],
         shape: time => time ** 2
     },
     {
         description: 'Частота изменения периодов сдачи финансовой отчётности предприятия',
         shapeLabel: 'Колебания по cos²',
-        bounds: [0.03, 0.0675],
+        bounds: [0.02, 0.15],
         shape: time => Math.cos(1.5 * Math.PI * time - PHASE) ** 2
     },
     {
         description: 'Сокращение квалифицированной поддержки вендора из-за ужесточения санкций',
         shapeLabel: 'Волна по sin(sin)',
-        bounds: [0.0165, 0.096],
+        bounds: [0.01, 0.05],
         shape: time => (Math.sin(Math.sin(Math.PI * time - PHASE)) + SINE_MIN) / SINE_SPAN
     },
     {
         description: 'Рост интенсивности перехода на решения Open Source при развитии хранилища данных',
         shapeLabel: 'Плавный рост с ускорением',
-        bounds: [0, 0.15],
+        bounds: [0, 0.12],
         shape: time => time * (0.8 + 0.2 * time)
     },
     {
         description: 'Увеличение количества новых стандартов при реализации решений Open Source',
         shapeLabel: 'Колебания по sin²',
-        bounds: [0.045, 0.105],
+        bounds: [0.05, 0.34],
         shape: time => Math.sin(Math.PI * time - PHASE) ** 2
     }
 ];

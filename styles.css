@@ -151,7 +151,15 @@ tbody tr:last-child > * { border-bottom: 0; }
 .chart-stack { min-width: 0; }
 .chart-wrap { height: 24rem; min-width: 0; }
 .chart-wrap.dynamics-chart-wrap { height: clamp(21rem, 39vw, 28rem); }
-.chart-wrap.disturbance-chart-wrap { height: clamp(20rem, 34vw, 29rem); margin-top: 1.1rem; }
+.disturbance-chart-controls, #disturbance-series {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .45rem .8rem;
+}
+.disturbance-chart-controls { justify-content: space-between; margin-block: .9rem .35rem; }
+.disturbance-chart-controls label { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
+.chart-wrap.disturbance-chart-wrap { height: clamp(20rem, 34vw, 29rem); }
 canvas { width: 100%; height: 100%; display: block; }
 .card p.chart-readout { min-height: 1.55rem; font-variant-numeric: tabular-nums; }
 .series { min-width: 0; margin: 0; border: 1px solid var(--line); border-radius: .55rem; padding: .6rem .75rem; }

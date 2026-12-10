@@ -171,7 +171,7 @@ test('Подписи всех 14 траекторий помещаются на 
     });
 });
 
-test('График возмущений подписывает факторы и сохраняет всю шкалу от 0 до 1', () => {
+test('Ось графика возмущений адаптируется к значениям и не выходит за [0, 1]', () => {
     const printed = [];
     const appliedDashes = [];
     const context = {
@@ -186,18 +186,40 @@ test('График возмущений подписывает факторы и
         getContext: () => context
     };
     const series = [
-        { label: 'ζ₁', color: '#181818', dash: [], values: [0.02, 0.1] },
-        { label: 'ζ₂', color: '#626262', dash: [7, 4], values: [0.1, 0.02] }
+        { label: 'ζ₁', color: '#181818', dash: [], values: [0.02, 0.17] },
+        { label: 'ζ₅', color: '#626262', dash: [7, 4], values: [0.34, 0.12] }
     ];
     const { top, bottom, left, right } = drawLineChart(canvas, [2, 4], series, {
         unitGrid: true, labelSeries: true
     });
     const valueLabels = printed.filter(({ x }) => x === left - 8);
-    assert.equal(valueLabels.length, 11);
+    assert.equal(valueLabels.length, 9);
     assert.deepEqual(valueLabels[0], { text: '0', x: left - 8, y: bottom });
-    assert.deepEqual(valueLabels.at(-1), { text: '1', x: left - 8, y: top });
-    assert.deepEqual(printed.filter(({ x }) => x > right).map(({ text }) => text), ['ζ₁', 'ζ₂']);
-    assert.ok(printed.some(({ text }) => text === 'Значение (0–1)'));
+    assert.deepEqual(valueLabels.at(-1), { text: '0,4', x: left - 8, y: top });
+    assert.deepEqual(printed.filter(({ x }) => x > right).map(({ text }) => text), ['ζ₁', 'ζ₅']);
+    assert.ok(printed.some(({ text }) => text === 'Значение ζ'));
     assert.ok(printed.some(({ text }) => text === '4'));
     assert.deepEqual(appliedDashes, [[], [7, 4], []]);
+
+    printed.length = 0;
+    series[1].values[0] = 1;
+    const fullScale = drawLineChart(canvas, [2, 4], series, { unitGrid: true, labelSeries: true });
+    const fullLabels = printed.filter(({ x }) => x === fullScale.left - 8);
+    assert.equal(fullLabels.length, 11);
+    assert.equal(fullLabels.at(-1).text, '1');
+
+    printed.length = 0;
+    const narrowSeries = [{ ...series[0], values: [0.163, 0.167] }];
+    const zoom = drawLineChart(canvas, [2, 4], narrowSeries, { unitGrid: true, zoomY: true, labelSeries: true });
+    const zoomLabels = printed.filter(({ x }) => x === zoom.left - 8);
+    assert.deepEqual(zoomLabels[0], { text: '0,161', x: zoom.left - 8, y: zoom.bottom });
+    assert.deepEqual(zoomLabels.at(-1), { text: '0,169', x: zoom.left - 8, y: zoom.top });
+    assert.deepEqual(narrowSeries[0].values, [0.163, 0.167]);
+
+    printed.length = 0;
+    const constantSeries = [{ ...series[0], values: [1, 1] }];
+    const constant = drawLineChart(canvas, [2, 4], constantSeries, { unitGrid: true, zoomY: true });
+    const constantLabels = printed.filter(({ x }) => x === constant.left - 8);
+    assert.ok(constantLabels.length > 1);
+    assert.equal(constantLabels.at(-1).text, '1');
 });
