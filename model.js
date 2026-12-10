@@ -16,7 +16,8 @@ export const INDICATORS = [
 ].map(([short, description], index) => ({ id: index + 1, short, description }));
 
 export const DEFAULT_UPPER_LIMITS = [
-    0.75, 0.74, 0.79, 0.78, 0.8, 0.67, 0.625, 0.72, 0.7, 0.69, 0.66, 0.77, 0.71, 0.68
+    // Демонстрационные пределы в порядке X₁–X₁₄.
+    0.94, 0.75, 0.87, 0.92, 0.81, 0.60, 0.625, 0.71, 0.54, 0.66, 0.90, 0.83, 0.47, 0.58
 ];
 
 const PHASE = Math.PI / 6;
