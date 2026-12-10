@@ -43,7 +43,14 @@
                     </div>
                     <div class="table-scroll">
                         <table class="input-table">
-                            <thead><tr><th scope="col">Показатель</th><th scope="col">Xᵢ(t₀)<br>[0, 1]</th><th scope="col">Нормировка<br>max Xᵢ* &gt; 0</th></tr></thead>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Показатель</th>
+                                    <th scope="col">Xᵢ(t₀)<br>[0, 1]</th>
+                                    <th scope="col">Нормировка<br>max Xᵢ* &gt; 0</th>
+                                    <th scope="col">Максимум<br>Xᵢ<sup>max</sup></th>
+                                </tr>
+                            </thead>
                             <tbody id="initial-rows"></tbody>
                         </table>
                     </div>
@@ -147,13 +154,21 @@
                         <div class="legend" id="state-legend" aria-label="Обозначения диаграммы"></div>
                         <div class="chart-wrap">
                             <canvas id="state-chart" role="img"
-                                aria-label="Рассчитанные и начальные значения 14 показателей и их верхний предел">
+                                aria-label="Рассчитанные, начальные и максимальные значения 14 показателей">
                             </canvas>
                         </div>
                     </div>
                     <div class="table-scroll">
                         <table class="state-table">
-                            <thead><tr><th scope="col">Показатель</th><th scope="col">Начало</th><th scope="col">Текущее</th><th scope="col">Δ</th></tr></thead>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Показатель</th>
+                                    <th scope="col">Начало</th>
+                                    <th scope="col">Текущее</th>
+                                    <th scope="col">Максимум</th>
+                                    <th scope="col">Δ</th>
+                                </tr>
+                            </thead>
                             <tbody id="state-rows"></tbody>
                         </table>
                     </div>

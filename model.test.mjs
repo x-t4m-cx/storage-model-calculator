@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-    DEFAULT_DISTURBANCES, DEFAULT_DISTURBANCE_POLYNOMIALS, EQUATIONS, FIXED_FUNCTIONS, PRESETS,
+    DEFAULT_DISTURBANCES, DEFAULT_DISTURBANCE_POLYNOMIALS, DEFAULT_UPPER_LIMITS, EQUATIONS, FIXED_FUNCTIONS, PRESETS,
     createCoefficients, createDisturbanceEvaluator, derivatives, disturbanceValue, disturbancesAt,
     resolveDisturbanceProfiles, simulate
 } from './model.js';
@@ -108,6 +108,26 @@ test('Стандартные полиномы сохраняют диапазо�
         assertDemoTrajectories(result.states, name);
         assert.deepEqual(result.disturbances, result.times.map(evaluate));
     }
+});
+
+test('Индивидуальные максимумы сохраняются и допускают превышение в рассчитанной траектории', () => {
+    const config = options({ disturbancePolynomials: DEFAULT_DISTURBANCE_POLYNOMIALS });
+    const baseline = simulate(config);
+    assert.equal(new Set(baseline.upperLimits).size, 14);
+    const index = 6;
+    const peak = baseline.states[10][index];
+    assert.ok(baseline.states[0][index] < DEFAULT_UPPER_LIMITS[index]);
+    assert.ok(peak > DEFAULT_UPPER_LIMITS[index]);
+    assert.ok(baseline.states.at(-1)[index] < DEFAULT_UPPER_LIMITS[index]);
+
+    const upperLimits = [...DEFAULT_UPPER_LIMITS];
+    upperLimits[index] = 0.6;
+    const edited = simulate({ ...config, upperLimits });
+    assert.deepEqual(edited.states, baseline.states);
+    assert.equal(edited.upperLimits[index], 0.6);
+    upperLimits[index] = 1.1;
+    assert.equal(edited.upperLimits[index], 0.6);
+    assert.throws(() => simulate({ ...config, upperLimits }), /14 максимальных значений от 0 до 1/);
 });
 
 test('Полином вычисляется по фактическому времени на промежуточных шагах RK4', () => {

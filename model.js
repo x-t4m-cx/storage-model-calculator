@@ -15,6 +15,10 @@ export const INDICATORS = [
     ['Удобство тестирования', 'Удобство тестирования программного обеспечения']
 ].map(([short, description], index) => ({ id: index + 1, short, description }));
 
+export const DEFAULT_UPPER_LIMITS = [
+    0.75, 0.74, 0.79, 0.78, 0.8, 0.67, 0.625, 0.72, 0.7, 0.69, 0.66, 0.77, 0.71, 0.68
+];
+
 const PHASE = Math.PI / 6;
 const SINE_MIN = Math.sin(0.5);
 const SINE_SPAN = Math.sin(1) + SINE_MIN;
@@ -273,12 +277,15 @@ function isUnitValue(value) {
     return Number.isFinite(value) && value >= 0 && value <= 1;
 }
 
-function validate({ start, end, outputStep, initial, normalizers, coefficients }) {
+function validate({ start, end, outputStep, initial, normalizers, upperLimits, coefficients }) {
     if (![start, end, outputStep].every(Number.isFinite) || start < 0 || end <= start || outputStep <= 0) {
         throw new Error('Укажите 0 ≤ начало < конец и положительный шаг вывода.');
     }
     if (initial.length !== INDICATORS.length || !initial.every(isUnitValue)) {
         throw new Error('Укажите 14 начальных значений от 0 до 1.');
+    }
+    if (!Array.isArray(upperLimits) || upperLimits.length !== INDICATORS.length || !upperLimits.every(isUnitValue)) {
+        throw new Error('Укажите 14 максимальных значений от 0 до 1.');
     }
     if (normalizers.length !== INDICATORS.length ||
         !normalizers.every(value => Number.isFinite(value) && value > 0)) {
@@ -319,8 +326,8 @@ function integrateInterval(state, start, end, count, rate) {
 }
 
 export function simulate(options) {
-    validate(options);
-    const { start, end, outputStep, initial, normalizers, coefficients } = options;
+    const { start, end, outputStep, initial, normalizers, coefficients, upperLimits = DEFAULT_UPPER_LIMITS } = options;
+    validate({ ...options, upperLimits });
     const evaluateDisturbances = createDisturbanceEvaluator(options);
     const times = outputTimes(start, end, outputStep);
     const subdivisions = times.slice(1).map((time, index) =>
@@ -335,5 +342,8 @@ export function simulate(options) {
     subdivisions.forEach((count, index) => {
         states.push(integrateInterval(states[index], times[index], times[index + 1], count, rate));
     });
-    return { times, states, normalizers: normalizers.slice(), disturbances: times.map(evaluateDisturbances) };
+    return {
+        times, states, normalizers: normalizers.slice(), upperLimits: upperLimits.slice(),
+        disturbances: times.map(evaluateDisturbances)
+    };
 }

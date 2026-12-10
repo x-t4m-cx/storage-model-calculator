@@ -1,5 +1,6 @@
 import {
-    COEFFICIENTS, DEFAULT_DISTURBANCES, DEFAULT_DISTURBANCE_POLYNOMIALS, DISTURBANCES, DISTURBANCE_LEVELS,
+    COEFFICIENTS, DEFAULT_DISTURBANCES, DEFAULT_DISTURBANCE_POLYNOMIALS, DEFAULT_UPPER_LIMITS,
+    DISTURBANCES, DISTURBANCE_LEVELS,
     EQUATIONS, FIXED_FUNCTIONS, INDICATORS, PRESETS, createCoefficients, createDisturbanceEvaluator,
     defaultCoefficients, disturbanceValue, resolveDisturbanceBounds, simulate
 } from './model.js';
@@ -100,10 +101,11 @@ function renderInitialInputs() {
         const row = make('tr');
         const initial = numberInput(PRESETS[0].initial[index], `Начальное значение ${name}`, 0, 1);
         const normalizer = numberInput(1, `Нормировка ${name}`, 0);
+        const upperLimit = numberInput(DEFAULT_UPPER_LIMITS[index], `Максимум ${name}`, 0, 1);
         initial.addEventListener('input', () => { byId('preset').value = 'custom'; });
-        row.append(rowHeading(name, description), inputCell(initial), inputCell(normalizer));
+        row.append(rowHeading(name, description), inputCell(initial), inputCell(normalizer), inputCell(upperLimit));
         byId('initial-rows').append(row);
-        return { initial, normalizer };
+        return { initial, normalizer, upperLimit };
     });
     const choice = byId('preset');
     PRESETS.forEach(({ name }, index) => choice.append(option(index, `Демо · ${name}`)));
@@ -451,14 +453,13 @@ function configureSeries() {
 const stateSeries = [
     { title: 'Рассчитанные', color: '#5744c4', fill: '#5744c428' },
     { title: 'Начальные', color: '#187763', dash: [4, 3] },
-    { title: 'Предельные (1)', color: '#996017', dash: [7, 4] }
+    { title: 'Максимум', color: '#996017', dash: [7, 4] }
 ];
-const stateLimits = INDICATORS.map(() => 1);
 byId('state-legend').append(...stateSeries.map(({ title, color }) => legendEntry(title, color)));
 
 function renderRadar() {
     if (!result) return;
-    const values = [result.states[stateIndex], result.states[0], stateLimits];
+    const values = [result.states[stateIndex], result.states[0], result.upperLimits];
     const series = stateSeries.map((style, index) => ({ ...style, values: values[index] }));
     drawRadar(stateCanvas, INDICATORS.map(({ id }) => symbol('X', id)), series);
 }
@@ -475,9 +476,18 @@ function renderState() {
     }
     const rows = INDICATORS.map(({ id, short }, index) => {
         const row = make('tr');
+        const maximum = result.upperLimits[index];
+        const currentText = standardFormat.format(current[index]);
+        const calculated = make('td', currentText);
+        if (current[index] > maximum) {
+            calculated.classList.add('above-limit');
+            calculated.append(' ↑');
+            calculated.setAttribute('aria-label', `${currentText}, выше максимума ${standardFormat.format(maximum)}`);
+        }
         row.append(rowHeading(symbol('X', id), short),
             make('td', standardFormat.format(initial[index])),
-            make('td', standardFormat.format(current[index])),
+            calculated,
+            make('td', standardFormat.format(maximum)),
             make('td', deltaFormat.format(current[index] - initial[index])));
         return row;
     });
@@ -538,6 +548,7 @@ function readOptions() {
         start: byId('start').valueAsNumber, end: byId('end').valueAsNumber, outputStep: Number(byId('step').value),
         initial: initialInputs.map(({ initial }) => initial.valueAsNumber),
         normalizers: initialInputs.map(({ normalizer }) => normalizer.valueAsNumber),
+        upperLimits: initialInputs.map(({ upperLimit }) => upperLimit.valueAsNumber),
         ...readDisturbanceOptions(),
         coefficients
     };

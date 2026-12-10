@@ -185,6 +185,7 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
 .time-points button[aria-pressed="true"] { background: var(--tint); border-color: #c9c0ff; }
 .state-table td, .state-table th:not(:first-child) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .state-table td { font-size: .875rem; }
+.state-table .above-limit { background: #fff0ef; color: #a11b31; font-weight: 650; }
 
 @media (max-width: 850px) {
     .parameters-layout, .state-layout { grid-template-columns: minmax(0, 1fr); }
