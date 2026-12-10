@@ -100,12 +100,11 @@ function renderInitialInputs() {
         const name = symbol('X', id);
         const row = make('tr');
         const initial = numberInput(PRESETS[0].initial[index], `Начальное значение ${name}`, 0, 1);
-        const normalizer = numberInput(1, `Нормировка ${name}`, 0);
         const upperLimit = numberInput(DEFAULT_UPPER_LIMITS[index], `Максимум ${name}`, 0, 1);
         initial.addEventListener('input', () => { byId('preset').value = 'custom'; });
-        row.append(rowHeading(name, description), inputCell(initial), inputCell(normalizer), inputCell(upperLimit));
+        row.append(rowHeading(name, description), inputCell(initial), inputCell(upperLimit));
         byId('initial-rows').append(row);
-        return { initial, normalizer, upperLimit };
+        return { initial, upperLimit };
     });
     const choice = byId('preset');
     PRESETS.forEach(({ name }, index) => choice.append(option(index, `Демо · ${name}`)));
@@ -547,7 +546,7 @@ function readOptions() {
     return {
         start: byId('start').valueAsNumber, end: byId('end').valueAsNumber, outputStep: Number(byId('step').value),
         initial: initialInputs.map(({ initial }) => initial.valueAsNumber),
-        normalizers: initialInputs.map(({ normalizer }) => normalizer.valueAsNumber),
+        normalizers: INDICATORS.map(() => 1),
         upperLimits: initialInputs.map(({ upperLimit }) => upperLimit.valueAsNumber),
         ...readDisturbanceOptions(),
         coefficients
