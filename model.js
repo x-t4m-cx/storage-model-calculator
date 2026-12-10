@@ -22,31 +22,31 @@ const SINE_SPAN = Math.sin(1) + SINE_MIN;
 export const DISTURBANCES = [
     {
         description: 'Увеличение количества источников новых данных для интеграции с данными хранилища',
-        shapeFormula: 'τ²',
+        shapeFormula: 's(t)²',
         bounds: [0.02, 0.17],
         shape: time => time ** 2
     },
     {
         description: 'Частота изменения периодов сдачи финансовой отчётности предприятия',
-        shapeFormula: 'cos²(1,5 · π · τ − π/6)',
+        shapeFormula: 'cos²(1,5 · π · s(t) − π/6)',
         bounds: [0.02, 0.15],
         shape: time => Math.cos(1.5 * Math.PI * time - PHASE) ** 2
     },
     {
         description: 'Сокращение квалифицированной поддержки вендора из-за ужесточения санкций',
-        shapeFormula: '[sin(sin(π · τ − π/6)) + sin(0,5)] / [sin(1) + sin(0,5)]',
+        shapeFormula: '[sin(sin(π · s(t) − π/6)) + sin(0,5)] / [sin(1) + sin(0,5)]',
         bounds: [0.01, 0.05],
         shape: time => (Math.sin(Math.sin(Math.PI * time - PHASE)) + SINE_MIN) / SINE_SPAN
     },
     {
         description: 'Рост интенсивности перехода на решения Open Source при развитии хранилища данных',
-        shapeFormula: '0,8 · τ + 0,2 · τ²',
+        shapeFormula: '0,8 · s(t) + 0,2 · s(t)²',
         bounds: [0, 0.12],
         shape: time => time * (0.8 + 0.2 * time)
     },
     {
         description: 'Увеличение количества новых стандартов при реализации решений Open Source',
-        shapeFormula: 'sin²(π · τ − π/6)',
+        shapeFormula: 'sin²(π · s(t) − π/6)',
         bounds: [0.02, 0.136],
         shape: time => Math.sin(Math.PI * time - PHASE) ** 2
     }
@@ -210,11 +210,11 @@ function stationaryPoints([a, b, c]) {
     return root === 0 ? [0] : [root / quadratic, constant / root];
 }
 
-function validateDisturbancePolynomial(coefficients, index) {
+function validateDisturbancePolynomial(coefficients, index, { start, end }) {
     if (!Array.isArray(coefficients) || coefficients.length !== 4 || !coefficients.every(Number.isFinite)) {
         throw new Error(`Введите четыре числовых коэффициента для ζ${index + 1}.`);
     }
-    const points = [0, 1, ...stationaryPoints(coefficients).filter(time => time > 0 && time < 1)];
+    const points = [start, end, ...stationaryPoints(coefficients).filter(time => time > start && time < end)];
     const tolerance = 16 * Number.EPSILON;
     if (points.some(time => {
         const value = polynomialValue(coefficients, time);
@@ -224,19 +224,16 @@ function validateDisturbancePolynomial(coefficients, index) {
     }
 }
 
-export function createDisturbanceEvaluator({ disturbanceProfiles, disturbancePolynomials }) {
+export function createDisturbanceEvaluator({ start = 0, end = 1, disturbanceProfiles, disturbancePolynomials }) {
     if (disturbancePolynomials === undefined) {
         const profiles = resolveDisturbanceProfiles(disturbanceProfiles);
-        return fraction => disturbancesAt(profiles, fraction);
+        return time => disturbancesAt(profiles, (time - start) / (end - start));
     }
     if (!Array.isArray(disturbancePolynomials) || disturbancePolynomials.length !== DISTURBANCES.length) {
         throw new Error('Задайте пять полиномов возмущений.');
     }
-    disturbancePolynomials.forEach(validateDisturbancePolynomial);
-    return fraction => {
-        const time = Math.max(0, Math.min(1, fraction));
-        return disturbancePolynomials.map(row => Math.max(0, Math.min(1, polynomialValue(row, time))));
-    };
+    disturbancePolynomials.forEach((row, index) => validateDisturbancePolynomial(row, index, { start, end }));
+    return time => disturbancePolynomials.map(row => Math.max(0, Math.min(1, polynomialValue(row, time))));
 }
 
 function evaluateTerm(term, state, disturbances, coefficients) {
@@ -333,11 +330,10 @@ export function simulate(options) {
     }
     const effectiveCoefficients = coefficients.map((row, id) =>
         FIXED_FUNCTIONS.has(id) ? defaultCoefficients(id) : row);
-    const disturbances = time => evaluateDisturbances((time - start) / (end - start));
-    const rate = (time, state) => derivatives(state, disturbances(time), normalizers, effectiveCoefficients);
+    const rate = (time, state) => derivatives(state, evaluateDisturbances(time), normalizers, effectiveCoefficients);
     const states = [initial.slice()];
     subdivisions.forEach((count, index) => {
         states.push(integrateInterval(states[index], times[index], times[index + 1], count, rate));
     });
-    return { times, states, normalizers: normalizers.slice(), disturbances: times.map(disturbances) };
+    return { times, states, normalizers: normalizers.slice(), disturbances: times.map(evaluateDisturbances) };
 }

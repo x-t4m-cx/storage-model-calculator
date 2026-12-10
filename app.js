@@ -239,7 +239,7 @@ function renderPolynomial({ id, variable }) {
 
 function renderDisturbancePolynomials() {
     const list = byId('disturbance-polynomials');
-    const argument = 'τ';
+    const argument = 't';
     return DISTURBANCES.map(({ description }, index) => {
         const name = `${symbol('ζ', index + 1)}(${argument})`;
         const row = make('li', undefined, 'polynomial');
@@ -357,10 +357,11 @@ function clearDisturbanceChart(message) {
 }
 
 function renderDisturbanceProfiles(start, end, evaluate) {
-    const fractions = Array.from({ length: 101 }, (_, index) => index / 100);
-    const samples = fractions.map(evaluate);
+    const times = Array.from({ length: 101 }, (_, index) =>
+        index === 100 ? end : start + (end - start) * (index / 100));
+    const samples = times.map(evaluate);
     disturbances.data = {
-        times: fractions.map(fraction => start + (end - start) * fraction),
+        times,
         series: DISTURBANCES.flatMap((_, index) => visibleDisturbances.has(index) ? [{
             label: symbol('ζ', index + 1), ...DISTURBANCE_STYLES[index], values: samples.map(sample => sample[index])
         }] : [])
@@ -373,16 +374,21 @@ function refreshDisturbances() {
     const end = byId('end').valueAsNumber;
     const options = readDisturbanceOptions();
     const timeFormula = byId('disturbance-time-formula');
-    if (options.disturbanceProfiles) updateDisturbanceFormulas(options.disturbanceProfiles);
+    const useProfiles = Boolean(options.disturbanceProfiles);
+    if (useProfiles) updateDisturbanceFormulas(options.disturbanceProfiles);
     disturbances.cursor = null;
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
-        timeFormula.textContent = 'τ = (t − t₀) / (t₁ − t₀)';
+        timeFormula.textContent = useProfiles ? 's(t) = (t − t₀) / (t₁ − t₀)' : 't ∈ [t₀, t₁]';
         clearDisturbanceChart('Укажите 0 ≤ t₀ < t₁.');
         return;
     }
-    timeFormula.textContent = `τ = (t − ${formulaNumber(start)}) / (${formulaNumber(end)} − ${formulaNumber(start)})`;
+    const lower = formulaNumber(start);
+    const upper = formulaNumber(end);
+    timeFormula.textContent = useProfiles
+        ? `s(t) = (t − ${lower}) / (${upper} − ${lower})`
+        : `t ∈ [${lower}; ${upper}]`;
     try {
-        renderDisturbanceProfiles(start, end, createDisturbanceEvaluator(options));
+        renderDisturbanceProfiles(start, end, createDisturbanceEvaluator({ start, end, ...options }));
     } catch (error) {
         clearDisturbanceChart(error.message);
     }

@@ -110,15 +110,19 @@ test('Стандартные полиномы сохраняют диапазо�
     }
 });
 
-test('Коэффициенты полинома применяются на промежуточных шагах RK4', () => {
-    const disturbancePolynomials = [[0.8, 0, 0, 0], ...Array(4).fill([0, 0, 0, 0])];
-    const evaluate = createDisturbanceEvaluator({ disturbancePolynomials });
-    closeTo(evaluate(0.5)[0], 0.1);
-    const coefficients = createCoefficients().map(() => [0, 0, 0, 1]);
+test('Полином вычисляется по фактическому времени на промежуточных шагах RK4', () => {
+    const disturbancePolynomials = [[0.05, 0, 0, 0], ...Array(4).fill([0, 0, 0, 0])];
     const start = 2;
     const end = 2.3;
+    const evaluate = createDisturbanceEvaluator({ start, end, disturbancePolynomials });
+    closeTo(evaluate(start)[0], 0.4);
+    closeTo(evaluate(2.15)[0], 0.05 * 2.15 ** 3);
+    const coefficients = createCoefficients().map(() => [0, 0, 0, 1]);
     const result = simulate(options({ start, end, coefficients, disturbancePolynomials }));
-    closeTo(result.states.at(-1)[13], result.states[0][13] + (end - start) * (1 - 0.8 / 4));
+    const integral = 0.05 * (end ** 4 - start ** 4) / 4;
+    closeTo(result.states.at(-1)[13], result.states[0][13] + (end - start) - integral);
+    assert.deepEqual(result.disturbances, result.times.map(evaluate));
+    assert.throws(() => createDisturbanceEvaluator({ start, end: 3, disturbancePolynomials }), /ζ1 выходит за/);
 });
 
 test('Полиномы с допустимыми концами и выходом за диапазон внутри интервала отклоняются', () => {
