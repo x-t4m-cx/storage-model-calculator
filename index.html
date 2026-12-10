@@ -93,16 +93,25 @@
                     <div><h2>Возмущения ζᵢ(t)</h2><p>Границы профилей в диапазоне [0, 1].</p></div>
                     <button class="secondary-button" type="button" id="reset-disturbances">Сбросить профили</button>
                 </div>
+                <div class="equation disturbance-equation" aria-label="Общая формула возмущений">
+                    <span id="disturbance-time-formula">τ = (t − t₀) / (t₁ − t₀)</span>
+                    <span>ζᵢ(t) = Lᵢ + (Uᵢ − Lᵢ) · gᵢ(τ)</span>
+                </div>
                 <div class="table-scroll">
                     <table class="input-table disturbance-table">
-                        <thead><tr><th scope="col">Фактор</th><th scope="col">Нижняя граница</th><th scope="col">Верхняя граница</th></tr></thead>
+                        <thead>
+                            <tr>
+                                <th scope="col">Фактор и формула ζᵢ(t)</th>
+                                <th scope="col">Нижняя граница Lᵢ</th>
+                                <th scope="col">Верхняя граница Uᵢ</th>
+                            </tr>
+                        </thead>
                         <tbody id="disturbance-rows"></tbody>
                     </table>
                 </div>
                 <details class="disturbance-scale">
-                    <summary>Как рассчитывается ζᵢ(t)</summary>
-                    <p>Форма профиля масштабируется по времени от t₀ до t₁ и по заданным границам.
-                        При равных границах возмущение постоянно. Словесные оценки границ переводятся в числа.</p>
+                    <summary>Преобразование словесной оценки</summary>
+                    <p>Для нечёткой оценки с границами a, c и пиком b числовое значение равно (a + b + c) / 3.</p>
                 </details>
                 <div class="disturbance-chart-controls">
                     <div id="disturbance-series" role="group" aria-label="Линии графика возмущений"></div>

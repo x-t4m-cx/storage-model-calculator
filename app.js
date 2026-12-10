@@ -1,7 +1,7 @@
 import {
     COEFFICIENTS, DEFAULT_DISTURBANCES, DISTURBANCES, DISTURBANCE_LEVELS, EQUATIONS, FIXED_FUNCTIONS,
     INDICATORS, PRESETS, createCoefficients, defaultCoefficients, disturbanceValue, disturbancesAt,
-    resolveDisturbanceProfiles, simulate
+    resolveDisturbanceBounds, resolveDisturbanceProfiles, simulate
 } from './model.js';
 import { COLORS, drawLineChart, drawRadar, nearestIndex } from './charts.js';
 
@@ -12,6 +12,7 @@ const deltaFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 5, s
 const timeFormat = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 12 });
 const subscript = number => String(number).replace(/\d/g, digit => '₀₁₂₃₄₅₆₇₈₉'[Number(digit)]);
 const symbol = (name, id) => name + subscript(id);
+const formulaNumber = value => String(value).replace('.', ',');
 const make = (tag, content, className) => {
     const element = document.createElement(tag);
     if (content !== undefined) element.textContent = content;
@@ -130,16 +131,18 @@ function disturbanceBound(name, bound, value) {
 }
 
 function renderDisturbanceInputs() {
-    return DISTURBANCES.map(({ description, shapeLabel }, index) => {
-        const name = symbol('ζ', index + 1);
+    return DISTURBANCES.map(({ description, shapeFormula }, index) => {
+        const id = index + 1;
+        const name = symbol('ζ', id);
         const row = make('tr');
         const bounds = DEFAULT_DISTURBANCES[index].map((value, bound) =>
             disturbanceBound(name, bound === 0 ? 'нижней' : 'верхней', value));
         const heading = rowHeading(name, description);
-        heading.append(make('span', shapeLabel, 'disturbance-shape'));
+        const formula = make('span', undefined, 'disturbance-formula');
+        heading.append(formula);
         row.append(heading, ...bounds.map(({ controls }) => inputCell(controls)));
         byId('disturbance-rows').append(row);
-        return bounds;
+        return { name, bounds, shapeFormula, formula };
     });
 }
 
@@ -147,8 +150,22 @@ const initialInputs = renderInitialInputs();
 const disturbanceInputs = renderDisturbanceInputs();
 
 function readDisturbanceProfiles() {
-    return disturbanceInputs.map(bounds =>
+    return disturbanceInputs.map(({ bounds }) =>
         bounds.map(({ choice, input }) => choice.value === 'number' ? input.valueAsNumber : choice.value));
+}
+
+function updateDisturbanceFormulas(assessments) {
+    disturbanceInputs.forEach(({ name, shapeFormula, formula }, index) => {
+        try {
+            const [minimum, maximum] = resolveDisturbanceBounds(assessments[index]);
+            const lower = formulaNumber(minimum);
+            const upper = formulaNumber(maximum);
+            const expression = minimum === maximum ? lower : `${lower} + (${upper} − ${lower}) · (${shapeFormula})`;
+            formula.textContent = `${name}(t) = ${expression}`;
+        } catch (error) {
+            formula.textContent = `${name}(t) — ${error.message}`;
+        }
+    });
 }
 
 function factorsOf(equation) {
@@ -320,13 +337,18 @@ function renderDisturbanceProfiles(start, end, profiles) {
 function refreshDisturbances() {
     const start = byId('start').valueAsNumber;
     const end = byId('end').valueAsNumber;
+    const assessments = readDisturbanceProfiles();
+    const timeFormula = byId('disturbance-time-formula');
+    updateDisturbanceFormulas(assessments);
     disturbances.cursor = null;
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
+        timeFormula.textContent = 'τ = (t − t₀) / (t₁ − t₀)';
         clearDisturbanceChart('Укажите 0 ≤ t₀ < t₁.');
         return;
     }
+    timeFormula.textContent = `τ = (t − ${formulaNumber(start)}) / (${formulaNumber(end)} − ${formulaNumber(start)})`;
     try {
-        const profiles = resolveDisturbanceProfiles(readDisturbanceProfiles());
+        const profiles = resolveDisturbanceProfiles(assessments);
         renderDisturbanceProfiles(start, end, profiles);
     } catch (error) {
         clearDisturbanceChart(error.message);
@@ -519,8 +541,8 @@ function configureInputs() {
     });
     ['start', 'end'].forEach(id => byId(id).addEventListener('input', refreshDisturbances));
     byId('reset-disturbances').addEventListener('click', () => {
-        disturbanceInputs.forEach((inputs, index) => {
-            inputs.forEach(({ choice, input }, bound) => {
+        disturbanceInputs.forEach(({ bounds }, index) => {
+            bounds.forEach(({ choice, input }, bound) => {
                 choice.value = 'number';
                 input.hidden = false;
                 input.value = DEFAULT_DISTURBANCES[index][bound];

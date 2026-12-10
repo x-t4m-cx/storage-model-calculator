@@ -22,31 +22,31 @@ const SINE_SPAN = Math.sin(1) + SINE_MIN;
 export const DISTURBANCES = [
     {
         description: 'Увеличение количества источников новых данных для интеграции с данными хранилища',
-        shapeLabel: 'Квадратичный рост',
+        shapeFormula: 'τ²',
         bounds: [0.02, 0.17],
         shape: time => time ** 2
     },
     {
         description: 'Частота изменения периодов сдачи финансовой отчётности предприятия',
-        shapeLabel: 'Колебания по cos²',
+        shapeFormula: 'cos²(1,5 · π · τ − π/6)',
         bounds: [0.02, 0.15],
         shape: time => Math.cos(1.5 * Math.PI * time - PHASE) ** 2
     },
     {
         description: 'Сокращение квалифицированной поддержки вендора из-за ужесточения санкций',
-        shapeLabel: 'Волна по sin(sin)',
+        shapeFormula: '[sin(sin(π · τ − π/6)) + sin(0,5)] / [sin(1) + sin(0,5)]',
         bounds: [0.01, 0.05],
         shape: time => (Math.sin(Math.sin(Math.PI * time - PHASE)) + SINE_MIN) / SINE_SPAN
     },
     {
         description: 'Рост интенсивности перехода на решения Open Source при развитии хранилища данных',
-        shapeLabel: 'Плавный рост с ускорением',
+        shapeFormula: '0,8 · τ + 0,2 · τ²',
         bounds: [0, 0.12],
         shape: time => time * (0.8 + 0.2 * time)
     },
     {
         description: 'Увеличение количества новых стандартов при реализации решений Open Source',
-        shapeLabel: 'Колебания по sin²',
+        shapeFormula: 'sin²(π · τ − π/6)',
         bounds: [0.05, 0.34],
         shape: time => Math.sin(Math.PI * time - PHASE) ** 2
     }
@@ -75,19 +75,24 @@ export function disturbanceValue(assessment) {
     return (left + peak + right) / 3;
 }
 
+export function resolveDisturbanceBounds([lower, upper]) {
+    const minimum = disturbanceValue(lower);
+    const maximum = disturbanceValue(upper);
+    if (!isUnitValue(minimum) || !isUnitValue(maximum)) {
+        throw new Error('Для каждой границы выберите оценку или введите число от 0 до 1.');
+    }
+    if (minimum > maximum) {
+        throw new Error('Нижняя граница возмущения должна быть не больше верхней.');
+    }
+    return [minimum, maximum];
+}
+
 export function resolveDisturbanceProfiles(profiles) {
     if (!Array.isArray(profiles) || profiles.length !== DISTURBANCES.length ||
         !profiles.every(profile => Array.isArray(profile) && profile.length === 2)) {
         throw new Error('Для каждого из пяти возмущений нужны нижняя и верхняя границы.');
     }
-    const resolved = profiles.map(profile => profile.map(disturbanceValue));
-    if (!resolved.flat().every(isUnitValue)) {
-        throw new Error('Для каждой границы выберите оценку или введите число от 0 до 1.');
-    }
-    if (resolved.some(([minimum, maximum]) => minimum > maximum)) {
-        throw new Error('Нижняя граница возмущения должна быть не больше верхней.');
-    }
-    return resolved;
+    return profiles.map(resolveDisturbanceBounds);
 }
 
 const ALL = INDICATORS.map(({ id }) => id);
