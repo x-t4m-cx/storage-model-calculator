@@ -15,13 +15,44 @@ export const INDICATORS = [
     ['Удобство тестирования', 'Удобство тестирования программного обеспечения']
 ].map(([short, description], index) => ({ id: index + 1, short, description }));
 
+const PHASE = Math.PI / 6;
+const SINE_MIN = Math.sin(0.5);
+const SINE_SPAN = Math.sin(1) + SINE_MIN;
+
 export const DISTURBANCES = [
-    'Увеличение количества источников новых данных для интеграции с данными хранилища',
-    'Частота изменения периодов сдачи финансовой отчётности предприятия',
-    'Сокращение квалифицированной поддержки вендора из-за ужесточения санкций',
-    'Рост интенсивности перехода на решения Open Source при развитии хранилища данных',
-    'Увеличение количества новых стандартов при реализации решений Open Source'
+    {
+        description: 'Увеличение количества источников новых данных для интеграции с данными хранилища',
+        shapeLabel: 'Квадратичный рост',
+        bounds: [0, 0.15],
+        shape: time => time ** 2
+    },
+    {
+        description: 'Частота изменения периодов сдачи финансовой отчётности предприятия',
+        shapeLabel: 'Колебания по cos²',
+        bounds: [0.03, 0.0675],
+        shape: time => Math.cos(1.5 * Math.PI * time - PHASE) ** 2
+    },
+    {
+        description: 'Сокращение квалифицированной поддержки вендора из-за ужесточения санкций',
+        shapeLabel: 'Волна по sin(sin)',
+        bounds: [0.0165, 0.096],
+        shape: time => (Math.sin(Math.sin(Math.PI * time - PHASE)) + SINE_MIN) / SINE_SPAN
+    },
+    {
+        description: 'Рост интенсивности перехода на решения Open Source при развитии хранилища данных',
+        shapeLabel: 'Плавный рост с ускорением',
+        bounds: [0, 0.15],
+        shape: time => time * (0.8 + 0.2 * time)
+    },
+    {
+        description: 'Увеличение количества новых стандартов при реализации решений Open Source',
+        shapeLabel: 'Колебания по sin²',
+        bounds: [0.045, 0.105],
+        shape: time => Math.sin(Math.PI * time - PHASE) ** 2
+    }
 ];
+
+export const DEFAULT_DISTURBANCES = DISTURBANCES.map(({ bounds }) => bounds);
 
 // В документе функции принадлежности не заданы. Здесь используются демонстрационные нечёткие числа.
 export const DISTURBANCE_LEVELS = [
@@ -47,11 +78,14 @@ export function disturbanceValue(assessment) {
 export function resolveDisturbanceProfiles(profiles) {
     if (!Array.isArray(profiles) || profiles.length !== DISTURBANCES.length ||
         !profiles.every(profile => Array.isArray(profile) && profile.length === 2)) {
-        throw new Error('Для каждого из пяти возмущений нужны оценки при t₀ и t₁.');
+        throw new Error('Для каждого из пяти возмущений нужны нижняя и верхняя границы.');
     }
     const resolved = profiles.map(profile => profile.map(disturbanceValue));
     if (!resolved.flat().every(isUnitValue)) {
-        throw new Error('Для каждого из пяти возмущений выберите оценку или введите число от 0 до 1.');
+        throw new Error('Для каждой границы выберите оценку или введите число от 0 до 1.');
+    }
+    if (resolved.some(([minimum, maximum]) => minimum > maximum)) {
+        throw new Error('Нижняя граница возмущения должна быть не больше верхней.');
     }
     return resolved;
 }
@@ -122,10 +156,12 @@ export const PRESETS = [
     }
 ];
 
-export const DEFAULT_DISTURBANCES = [[0.08, 0.16], [0.03, 0.05], [0.03, 0.06], [0.04, 0.08], [0.02, 0.05]];
-
 export function disturbancesAt(profiles, fraction) {
-    return profiles.map(([start, end]) => start + (end - start) * fraction);
+    const time = Math.max(0, Math.min(1, fraction));
+    return profiles.map(([minimum, maximum], index) => {
+        const weight = DISTURBANCES[index].shape(time);
+        return Math.max(minimum, Math.min(maximum, minimum + (maximum - minimum) * weight));
+    });
 }
 
 function evaluateTerm(term, state, disturbances, coefficients) {

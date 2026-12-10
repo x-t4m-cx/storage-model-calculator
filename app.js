@@ -113,15 +113,15 @@ function renderInitialInputs() {
     return rows;
 }
 
-function disturbanceEndpoint(name, time, value) {
+function disturbanceBound(name, bound, value) {
     const choice = make('select');
-    choice.setAttribute('aria-label', `Оценка ${name} при ${time}`);
+    choice.setAttribute('aria-label', `Оценка для ${bound} границы ${name}`);
     choice.append(option('number', 'Число'));
     DISTURBANCE_LEVELS.forEach(({ id, label }) => {
         choice.append(option(id, `${label} · ${standardFormat.format(disturbanceValue(id))}`));
     });
     choice.value = 'number';
-    const input = numberInput(value, `Значение ${name} при ${time}`, 0, 1);
+    const input = numberInput(value, `Значение ${bound} границы ${name}`, 0, 1);
     choice.addEventListener('input', () => { input.hidden = choice.value !== 'number'; });
     const controls = make('div', undefined, 'disturbance-input');
     controls.append(choice, input);
@@ -129,14 +129,16 @@ function disturbanceEndpoint(name, time, value) {
 }
 
 function renderDisturbanceInputs() {
-    return DISTURBANCES.map((description, index) => {
+    return DISTURBANCES.map(({ description, shapeLabel }, index) => {
         const name = symbol('ζ', index + 1);
         const row = make('tr');
-        const endpoints = DEFAULT_DISTURBANCES[index].map((value, endpoint) =>
-            disturbanceEndpoint(name, endpoint === 0 ? 't₀' : 't₁', value));
-        row.append(rowHeading(name, description), ...endpoints.map(({ controls }) => inputCell(controls)));
+        const bounds = DEFAULT_DISTURBANCES[index].map((value, bound) =>
+            disturbanceBound(name, bound === 0 ? 'нижней' : 'верхней', value));
+        const heading = rowHeading(name, description);
+        heading.append(make('span', shapeLabel, 'disturbance-shape'));
+        row.append(heading, ...bounds.map(({ controls }) => inputCell(controls)));
         byId('disturbance-rows').append(row);
-        return endpoints;
+        return bounds;
     });
 }
 
@@ -144,8 +146,8 @@ const initialInputs = renderInitialInputs();
 const disturbanceInputs = renderDisturbanceInputs();
 
 function readDisturbanceProfiles() {
-    return disturbanceInputs.map(endpoints =>
-        endpoints.map(({ choice, input }) => choice.value === 'number' ? input.valueAsNumber : choice.value));
+    return disturbanceInputs.map(bounds =>
+        bounds.map(({ choice, input }) => choice.value === 'number' ? input.valueAsNumber : choice.value));
 }
 
 function factorsOf(equation) {
@@ -307,7 +309,7 @@ function renderDisturbanceProfiles(start, end, profiles) {
     const samples = fractions.map(fraction => disturbancesAt(profiles, fraction));
     disturbances.data = {
         times: fractions.map(fraction => start + (end - start) * fraction),
-        series: DISTURBANCES.map((description, index) => ({
+        series: DISTURBANCES.map((_, index) => ({
             label: symbol('ζ', index + 1), ...DISTURBANCE_STYLES[index], values: samples.map(sample => sample[index])
         }))
     };
@@ -495,10 +497,10 @@ function configureInputs() {
     ['start', 'end'].forEach(id => byId(id).addEventListener('input', refreshDisturbances));
     byId('reset-disturbances').addEventListener('click', () => {
         disturbanceInputs.forEach((inputs, index) => {
-            inputs.forEach(({ choice, input }, endpoint) => {
+            inputs.forEach(({ choice, input }, bound) => {
                 choice.value = 'number';
                 input.hidden = false;
-                input.value = DEFAULT_DISTURBANCES[index][endpoint];
+                input.value = DEFAULT_DISTURBANCES[index][bound];
             });
         });
         markChanged();

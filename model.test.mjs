@@ -54,40 +54,59 @@ test('Словесные и числовые оценки образуют об�
     for (const [level, value] of [['none', 0], ['low', 0.15], ['medium', 0.5], ['high', 0.85], ['maximum', 1]]) {
         closeTo(disturbanceValue(level), value);
     }
-    const assessments = [['none', 'low'], [0.2, 'medium'], ['high', 0.05], [0, 0.1], ['low', 0]];
+    const assessments = [['none', 'low'], [0.2, 'medium'], [0.05, 'high'], [0, 0.1], ['none', 'low']];
     const profiles = resolveDisturbanceProfiles(assessments);
     const mid = disturbancesAt(profiles, 0.5);
-    closeTo(mid[0], 0.075);
-    closeTo(mid[1], 0.35);
+    closeTo(mid[0], 0.0375);
     const fromAssessments = simulate(options({ disturbanceProfiles: assessments }));
     const fromNumbers = simulate(options({ disturbanceProfiles: profiles }));
     assert.deepEqual(fromAssessments, fromNumbers);
     fromAssessments.disturbances[10].forEach((value, index) => closeTo(value, mid[index]));
 });
 
-test('Все демонстрационные сценарии дают конечные значения для 14 показателей', () => {
-    for (const { initial } of PRESETS) {
-        const result = simulate(options({ initial }));
-        assert.equal(result.times.length, 21);
+test('Во всех демонстрационных сценариях 14 показателей остаются в пределах [0, 1]', () => {
+    for (const { name, initial } of PRESETS) {
+        const result = simulate(options({ initial, outputStep: 0.01 }));
+        assert.equal(result.times.length, 101);
         assert.deepEqual(result.states[0], initial);
-        assert.ok(result.states.every(row => row.length === 14 && row.every(Number.isFinite)));
-        assert.deepEqual(result.disturbances[0], DEFAULT_DISTURBANCES.map(profile => profile[0]));
-        assert.deepEqual(result.disturbances.at(-1), DEFAULT_DISTURBANCES.map(profile => profile[1]));
+        assert.ok(result.states.every(row => row.length === 14 && row.every(value => value >= 0 && value <= 1)),
+            `Выход за [0, 1] в сценарии «${name}»`);
+        assert.deepEqual(result.disturbances, result.times.map(time => disturbancesAt(DEFAULT_DISTURBANCES, time)));
     }
 });
 
-test('Решатель воспроизводит аналитическое решение при линейном возмущении', () => {
+test('Каждый из пяти профилей нелинеен и остаётся внутри заданных границ', () => {
+    const samples = Array.from({ length: 181 }, (_, index) => disturbancesAt(DEFAULT_DISTURBANCES, index / 180));
+    DEFAULT_DISTURBANCES.forEach(([minimum, maximum], index) => {
+        const values = samples.map(sample => sample[index]);
+        assert.ok(values.every(value => value >= minimum && value <= maximum));
+        closeTo(Math.min(...values), minimum);
+        closeTo(Math.max(...values), maximum);
+        const change = values.at(-1) - values[0];
+        assert.ok(values.some((value, sampleIndex) =>
+            Math.abs(value - (values[0] + change * sampleIndex / (values.length - 1))) > 0.001));
+    });
+    const constantBounds = Array(5).fill([0.3, 0.3]);
+    assert.deepEqual(disturbancesAt(constantBounds, 0.37), Array(5).fill(0.3));
+});
+
+test('Решатель воспроизводит аналитическое решение при квадратичном возмущении', () => {
     const disturbanceProfiles = [[0, 0.8], [0, 0], [0, 0], [0, 0], [0, 0]];
     const coefficients = createCoefficients().map(() => [0, 0, 0, 1]);
     const normalizers = Array(14).fill(2);
-    const result = simulate(options({ start: 2, end: 3.03, outputStep: 0.2,
+    const start = 2;
+    const end = 3.03;
+    const duration = end - start;
+    const result = simulate(options({ start, end, outputStep: 0.2,
         coefficients, disturbanceProfiles, normalizers }));
-    assert.equal(result.times[0], 2);
-    assert.equal(result.times.at(-1), 3.03);
+    assert.equal(result.times[0], start);
+    assert.equal(result.times.at(-1), end);
     assert.equal(result.times.length, 7);
     const initial = result.states[0][13];
-    closeTo(result.states.at(-1)[13], initial + 1.03 * (1 - 0.4) / 2);
-    closeTo(disturbancesAt(disturbanceProfiles, 0.25)[0], 0.2);
+    closeTo(result.states.at(-1)[13], initial + duration * (1 - 0.8 / 3) / 2);
+    closeTo(disturbancesAt(disturbanceProfiles, 0.25)[0], 0.05);
+    assert.deepEqual(result.disturbances,
+        result.times.map(time => disturbancesAt(disturbanceProfiles, (time - start) / duration)));
 });
 
 test('Редактируемые коэффициенты меняют траекторию, фиксированные остаются равны 1', () => {
@@ -103,9 +122,10 @@ test('Недопустимые параметры, чрезмерная сетк
     assert.throws(() => simulate(options({ start: 1 })), /начало < конец/);
     assert.throws(() => simulate(options({ initial: Array(14).fill(-1) })), /начальных значений/);
     assert.throws(() => simulate(options({ normalizers: Array(14).fill(0) })), /положительных нормировочных/);
-    assert.throws(() => simulate(options({ disturbanceProfiles: Array(5).fill([0, 2]) })), /пяти возмущений/);
+    assert.throws(() => simulate(options({ disturbanceProfiles: Array(5).fill([0, 2]) })), /число от 0 до 1/);
     assert.throws(() => resolveDisturbanceProfiles([[0, 1]]), /пяти возмущений/);
     assert.throws(() => resolveDisturbanceProfiles(Array(5).fill(['unknown', 0])), /число от 0 до 1/);
+    assert.throws(() => resolveDisturbanceProfiles(Array(5).fill(['high', 'low'])), /Нижняя граница/);
     assert.throws(() => simulate(options({ coefficients: [] })), /четыре числовых коэффициента/);
     assert.throws(() => simulate(options({ outputStep: 1e-9 })), /точек вывода/);
     assert.throws(() => simulate(options({ end: 2000, outputStep: 10 })), /шагов интегрирования/);
