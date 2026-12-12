@@ -483,7 +483,8 @@ function renderRadar() {
     if (!result) return;
     const values = [result.states[stateIndex], result.states[0], result.upperLimits];
     const series = stateSeries.map((style, index) => ({ ...style, values: values[index] }));
-    drawRadar(stateCanvas, INDICATORS.map(({ id }) => symbol('X', id)), series);
+    const scale = drawRadar(stateCanvas, INDICATORS.map(({ id }) => symbol('X', id)), series);
+    byId('state-scale-note').hidden = !scale?.logarithmic;
 }
 
 function renderState() {

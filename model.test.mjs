@@ -5,7 +5,7 @@ import {
     createCoefficients, createDisturbanceEvaluator, derivatives, disturbanceValue, disturbancesAt,
     resolveDisturbanceProfiles, simulate
 } from './model.js';
-import { drawLineChart, nearestIndex } from './charts.js';
+import { drawLineChart, drawRadar, nearestIndex } from './charts.js';
 
 function options(overrides = {}) {
     return {
@@ -153,7 +153,7 @@ test('Для масштабирования полиномов учитываю�
         const disturbancePolynomials = [polynomial, ...Array(4).fill([0, 0, 0, 0])];
         const { evaluate, scales } = createDisturbanceEvaluator({ disturbancePolynomials });
         assert.ok(scales[0]);
-        assert.equal(scales[1], null);
+        assert.deepEqual(scales[1], scales[0]);
         const values = Array.from({ length: 101 }, (_, index) => evaluate(index / 100)[0]);
         assert.ok(values.every(value => value >= 0 && value <= 1));
     }
@@ -166,12 +166,47 @@ test('Большие коэффициенты допускают полный р
     const disturbancePolynomials = DEFAULT_DISTURBANCE_POLYNOMIALS.map((row, i) =>
         i < cubic.length ? [cubic[i], ...row.slice(1)] : row);
     const { evaluate, scales } = createDisturbanceEvaluator({ disturbancePolynomials });
-    assert.equal(scales.filter(Boolean).length, 4);
+    assert.ok(scales.every(scale => scale === scales[0]));
     closeTo(evaluate(0.5)[0], (35 * 0.5 ** 3 + 0.15 * 0.5 ** 2 + 0.02) / 35.17);
+    const atEnd = evaluate(1);
+    closeTo(atEnd[0], 1);
+    closeTo(atEnd[1], 21.58 / 35.17);
+    assert.ok(atEnd[1] > atEnd[2] && atEnd[2] > atEnd[3] && atEnd[3] > atEnd[4]);
     const result = simulate(options({ disturbancePolynomials }));
     assert.equal(result.times.at(-1), 1);
     assert.deepEqual(result.disturbances, result.times.map(evaluate));
     assert.ok(result.states.every(row => row.every(Number.isFinite)));
+});
+
+test('Решатель уменьшает шаг для быстрого затухания при больших коэффициентах', () => {
+    const coefficients = createCoefficients().map(() => [0, 0, 0, 1]);
+    coefficients[144] = [0, 0, -1000, 0];
+    const disturbancePolynomials = Array(5).fill([0, 0, 0, 0]);
+    const result = simulate(options({ end: 0.01, coefficients, disturbancePolynomials }));
+    closeTo(result.states.at(-1)[12], result.states[0][12] * Math.exp(-10), 1e-8);
+});
+
+test('Лепестковая диаграмма использует фактические знаки и конечные координаты при выбросах', () => {
+    const texts = [];
+    const points = [];
+    const context = {
+        setTransform() {}, beginPath() {}, closePath() {}, stroke() {}, fill() {}, setLineDash() {},
+        fillText(text) { texts.push(text); },
+        moveTo(...point) { points.push(point); },
+        lineTo(...point) { points.push(point); }
+    };
+    const canvas = {
+        getBoundingClientRect: () => ({ width: 400, height: 350 }),
+        getContext: () => context
+    };
+    const series = [
+        { values: [-1e308, 25, 1e308], color: '#000' },
+        { values: [0.2, 0.5, 0.9], color: '#777' }
+    ];
+    assert.equal(drawRadar(canvas, ['X1', 'X2', 'X3'], series).logarithmic, true);
+    assert.ok(points.flat().every(Number.isFinite));
+    assert.ok(texts.includes('0') && texts.includes('-1,0e+308') && texts.includes('1,0e+308'));
+    assert.equal(drawRadar(canvas, ['X1', 'X2', 'X3'], series.slice(1)).logarithmic, false);
 });
 
 test('Решатель воспроизводит аналитическое решение при квадратичном возмущении', () => {

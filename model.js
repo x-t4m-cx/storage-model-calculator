@@ -215,7 +215,7 @@ function stationaryPoints([a, b, c]) {
     return root === 0 ? [0] : [root / quadratic, constant / root];
 }
 
-function disturbancePolynomialScale(coefficients, index, { start, end }) {
+function disturbancePolynomialBounds(coefficients, index, { start, end }) {
     if (!Array.isArray(coefficients) || coefficients.length !== 4 || !coefficients.every(Number.isFinite)) {
         throw new Error(`Введите четыре числовых коэффициента для ζ${index + 1}.`);
     }
@@ -224,12 +224,7 @@ function disturbancePolynomialScale(coefficients, index, { start, end }) {
     if (!values.every(Number.isFinite)) {
         throw new Error(`Значения полинома ζ${index + 1} слишком велики для численного расчёта.`);
     }
-    const tolerance = 16 * Number.EPSILON;
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const lower = min < -tolerance ? min : 0;
-    const upper = max > 1 + tolerance ? max : 1;
-    return lower === 0 && upper === 1 ? null : { lower, upper };
+    return { lower: Math.min(...values), upper: Math.max(...values) };
 }
 
 function scaleDisturbance(value, scale) {
@@ -254,13 +249,16 @@ export function createDisturbanceEvaluator({ start = 0, end = 1, disturbanceProf
     if (!Array.isArray(disturbancePolynomials) || disturbancePolynomials.length !== DISTURBANCES.length) {
         throw new Error('Задайте пять полиномов возмущений.');
     }
-    const scales = disturbancePolynomials.map((row, index) => disturbancePolynomialScale(row, index, { start, end }));
+    const bounds = disturbancePolynomials.map((row, index) => disturbancePolynomialBounds(row, index, { start, end }));
+    const lower = Math.min(0, ...bounds.map(bound => bound.lower));
+    const upper = Math.max(1, ...bounds.map(bound => bound.upper));
+    const tolerance = 16 * Number.EPSILON;
+    const scale = lower < -tolerance || upper > 1 + tolerance ? { lower, upper } : null;
     return {
-        scales,
+        scales: bounds.map(() => scale),
         evaluate: time => {
             const boundedTime = Math.max(start, Math.min(end, time));
-            return disturbancePolynomials.map((row, index) =>
-                scaleDisturbance(polynomialValue(row, boundedTime), scales[index]));
+            return disturbancePolynomials.map(row => scaleDisturbance(polynomialValue(row, boundedTime), scale));
         }
     };
 }
@@ -297,6 +295,8 @@ function rk4Step(state, time, step, rate) {
 const MAX_OUTPUTS = 10000;
 const MAX_INTERNAL_STEPS = 100000;
 const INNER_STEP = 0.01;
+const ABSOLUTE_TOLERANCE = 1e-9;
+const RELATIVE_TOLERANCE = 1e-7;
 
 function isUnitValue(value) {
     return Number.isFinite(value) && value >= 0 && value <= 1;
@@ -338,13 +338,34 @@ function outputTimes(start, end, step) {
     return [...times, end];
 }
 
-function integrateInterval(state, start, end, count, rate) {
-    const step = (end - start) / count;
-    for (let index = 0; index < count; index++) {
-        const time = start + index * step;
-        state = rk4Step(state, time, step, rate);
-        if (!state.every(Number.isFinite)) {
-            throw new Error(`При t = ${time + step} расчёт потерял численную устойчивость. Сократите интервал.`);
+function refinedStep(state, time, duration, rate) {
+    const coarse = rk4Step(state, time, duration, rate);
+    const half = rk4Step(state, time, duration / 2, rate);
+    const fine = rk4Step(half, time + duration / 2, duration / 2, rate);
+    const accurate = fine.every((value, index) => {
+        const tolerance = ABSOLUTE_TOLERANCE + RELATIVE_TOLERANCE * Math.max(Math.abs(value), Math.abs(state[index]));
+        return Number.isFinite(value) && Math.abs(value - coarse[index]) / 15 <= tolerance;
+    });
+    return accurate ? fine : null;
+}
+
+function integrateInterval(state, { start, end, count, rate, budget }) {
+    const maximumStep = (end - start) / count;
+    let step = maximumStep;
+    let time = start;
+    while (time < end) {
+        const nextTime = Math.min(end, time + step);
+        if (nextTime <= time || budget.remaining-- <= 0) {
+            throw new Error(`Расчёт потерял численную устойчивость при t = ${time}. Сократите интервал.`);
+        }
+        const duration = nextTime - time;
+        const nextState = refinedStep(state, time, duration, rate);
+        if (nextState) {
+            state = nextState;
+            time = nextTime;
+            step = Math.min(maximumStep, duration * 2);
+        } else {
+            step = duration / 2;
         }
     }
     return state;
@@ -364,8 +385,9 @@ export function simulate(options) {
         FIXED_FUNCTIONS.has(id) ? defaultCoefficients(id) : row);
     const rate = (time, state) => derivatives(state, evaluateDisturbances(time), normalizers, effectiveCoefficients);
     const states = [initial.slice()];
+    const budget = { remaining: MAX_INTERNAL_STEPS };
     subdivisions.forEach((count, index) => {
-        states.push(integrateInterval(states[index], times[index], times[index + 1], count, rate));
+        states.push(integrateInterval(states[index], { start: times[index], end: times[index + 1], count, rate, budget }));
     });
     return {
         times, states, normalizers: normalizers.slice(), upperLimits: upperLimits.slice(),
