@@ -153,7 +153,10 @@ test('Для масштабирования полиномов учитываю�
         const disturbancePolynomials = [polynomial, ...Array(4).fill([0, 0, 0, 0])];
         const { evaluate, scales } = createDisturbanceEvaluator({ disturbancePolynomials });
         assert.ok(scales[0]);
-        assert.deepEqual(scales[1], scales[0]);
+        assert.equal(scales[1].lower, scales[0].lower);
+        assert.equal(scales[1].upper, scales[0].upper);
+        assert.equal(scales[1].offset, 0);
+        assert.equal(evaluate(0.5)[1], 0);
         const values = Array.from({ length: 101 }, (_, index) => evaluate(index / 100)[0]);
         assert.ok(values.every(value => value >= 0 && value <= 1));
     }
@@ -166,7 +169,7 @@ test('Большие коэффициенты допускают полный р
     const disturbancePolynomials = DEFAULT_DISTURBANCE_POLYNOMIALS.map((row, i) =>
         i < cubic.length ? [cubic[i], ...row.slice(1)] : row);
     const { evaluate, scales } = createDisturbanceEvaluator({ disturbancePolynomials });
-    assert.ok(scales.every(scale => scale === scales[0]));
+    assert.ok(scales.every(scale => scale.upper === scales[0].upper && scale.offset === 0));
     closeTo(evaluate(0.5)[0], (35 * 0.5 ** 3 + 0.15 * 0.5 ** 2 + 0.02) / 35.17);
     const atEnd = evaluate(1);
     closeTo(atEnd[0], 1);
@@ -176,6 +179,21 @@ test('Большие коэффициенты допускают полный р
     assert.equal(result.times.at(-1), 1);
     assert.deepEqual(result.disturbances, result.times.map(evaluate));
     assert.ok(result.states.every(row => row.every(Number.isFinite)));
+});
+
+test('Отрицательный полином сохраняет нулевые и неотрицательные возмущения без сдвига', () => {
+    const disturbancePolynomials = [[0, 0, 4, -2], [0, 0, 0, 0.4], ...Array(3).fill([0, 0, 0, 0])];
+    const { evaluate } = createDisturbanceEvaluator({ disturbancePolynomials });
+    assert.deepEqual(evaluate(0), [0, 0.1, 0, 0, 0]);
+    assert.deepEqual(evaluate(1), [1, 0.1, 0, 0, 0]);
+});
+
+test('Нулевой множитель возмущения отключает слагаемое с большими коэффициентами', () => {
+    const coefficients = createCoefficients();
+    coefficients[2] = [0, 0, 0, 1e308];
+    coefficients[3] = [0, 0, 0, 1e308];
+    const rates = derivatives(PRESETS[0].initial, [0, 0, 0, 0.2, 0.3], Array(14).fill(1), coefficients);
+    closeTo(rates[0], -0.5);
 });
 
 test('Решатель уменьшает шаг для быстрого затухания при больших коэффициентах', () => {

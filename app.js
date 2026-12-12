@@ -383,8 +383,8 @@ function showDisturbanceScales(scales) {
         heading.textContent = `${scale ? polynomial : name} =`;
         note.hidden = !scale;
         note.textContent = scale
-            ? `${name} = (${polynomial} − L) / (U − L), L = ${timeFormat.format(scale.lower)}` +
-                `, U = ${timeFormat.format(scale.upper)}`
+            ? `${name} = (${polynomial} − m) / (U − L), m = ${timeFormat.format(scale.offset)}` +
+                `, L = ${timeFormat.format(scale.lower)}, U = ${timeFormat.format(scale.upper)}`
             : '';
     });
 }

@@ -229,13 +229,13 @@ function disturbancePolynomialBounds(coefficients, index, { start, end }) {
 
 function scaleDisturbance(value, scale) {
     if (scale) {
-        const { lower, upper } = scale;
+        const { lower, upper, offset } = scale;
         const span = upper - lower;
         if (Number.isFinite(span)) {
-            value = (value - lower) / span;
+            value = (value - offset) / span;
         } else {
             const divisor = Math.max(-lower, upper);
-            value = (value / divisor - lower / divisor) / (upper / divisor - lower / divisor);
+            value = (value / divisor - offset / divisor) / (upper / divisor - lower / divisor);
         }
     }
     return Math.max(0, Math.min(1, value));
@@ -253,24 +253,27 @@ export function createDisturbanceEvaluator({ start = 0, end = 1, disturbanceProf
     const lower = Math.min(0, ...bounds.map(bound => bound.lower));
     const upper = Math.max(1, ...bounds.map(bound => bound.upper));
     const tolerance = 16 * Number.EPSILON;
-    const scale = lower < -tolerance || upper > 1 + tolerance ? { lower, upper } : null;
+    const needsScaling = lower < -tolerance || upper > 1 + tolerance;
+    const scales = bounds.map(bound => needsScaling ? { lower, upper, offset: Math.min(0, bound.lower) } : null);
     return {
-        scales: bounds.map(() => scale),
+        scales,
         evaluate: time => {
             const boundedTime = Math.max(start, Math.min(end, time));
-            return disturbancePolynomials.map(row => scaleDisturbance(polynomialValue(row, boundedTime), scale));
+            return disturbancePolynomials.map((row, index) =>
+                scaleDisturbance(polynomialValue(row, boundedTime), scales[index]));
         }
     };
 }
 
 function evaluateTerm(term, state, disturbances, coefficients) {
-    const influence = term.factors.reduce((value, { id, variable }) => {
-        return value * polynomialValue(coefficients[id], state[variable - 1]);
-    }, 1);
     const disturbance = term.disturbances.length
         ? term.disturbances.reduce((value, index) => value + disturbances[index - 1], 0)
         : 1;
-    return influence * disturbance;
+    if (disturbance === 0) {
+        return 0;
+    }
+    return term.factors.reduce((value, { id, variable }) =>
+        value * polynomialValue(coefficients[id], state[variable - 1]), disturbance);
 }
 
 export function derivatives(state, disturbances, normalizers, coefficients) {
@@ -289,7 +292,8 @@ function rk4Step(state, time, step, rate) {
     const b = rate(time + step / 2, shifted(a, step / 2));
     const c = rate(time + step / 2, shifted(b, step / 2));
     const d = rate(time + step, shifted(c, step));
-    return state.map((value, index) => value + step * (a[index] + 2 * b[index] + 2 * c[index] + d[index]) / 6);
+    return state.map((value, index) => value + step *
+        (a[index] / 6 + b[index] / 3 + c[index] / 3 + d[index] / 6));
 }
 
 const MAX_OUTPUTS = 10000;
