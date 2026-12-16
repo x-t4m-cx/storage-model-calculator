@@ -244,12 +244,12 @@ function radarPath(context, count, point) {
 }
 
 export function radarScale(series, mode = 'adaptive') {
-    if (mode === 'fixed') {
+    const [lowest, highest] = seriesExtent(series);
+    if (mode === 'fixed' || (mode === 'auto' && lowest >= 0 && highest <= 1)) {
         const fraction = value => Math.max(0, Math.min(1, value));
         const ticks = Array.from({ length: 6 }, (_, index) => ({ ratio: index / 5, value: index / 5 }));
         return { fraction, ticks, logarithmic: false, min: 0, max: 1 };
     }
-    const [lowest, highest] = seriesExtent(series);
     const tolerance = 1e-12 * Math.max(1, Math.abs(lowest), Math.abs(highest));
     const adaptive = mode === 'adaptive' && highest - lowest > tolerance;
     const min = adaptive ? lowest : Math.min(0, lowest);
@@ -267,7 +267,7 @@ export function radarScale(series, mode = 'adaptive') {
     });
     if (min < 0 && max > 0) {
         const zero = fraction(0);
-        const index = ticks.findIndex(tick => tick.ratio > 0 && tick.ratio < 1 && Math.abs(tick.ratio - zero) < 0.06);
+        const index = ticks.findIndex(tick => tick.ratio > 0 && tick.ratio < 1 && Math.abs(tick.ratio - zero) < 0.12);
         const tick = { ratio: zero, value: 0 };
         if (index >= 0) ticks[index] = tick;
         else ticks.push(tick);
@@ -324,7 +324,9 @@ function drawRadarGrid(context, layout, ticks) {
         const text = Math.abs(value) >= 1e5 ? axisLabel(value) : value.toLocaleString('ru-RU', {
             maximumSignificantDigits: 6
         });
-        context.fillText(text, x + 3, y - 6, Math.max(30, Math.min(68, width - x - 5)));
+        const center = ratio === 0 && value !== 0;
+        context.textAlign = center ? 'right' : 'left';
+        context.fillText(text, center ? x - 5 : x + 3, center ? y + 9 : y - 6, Math.min(68, width - x - 5));
     }
 }
 

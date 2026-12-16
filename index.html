@@ -112,6 +112,12 @@
                                 <option value="profile">Готовые профили</option>
                             </select>
                         </label>
+                        <label class="field" id="scaling-field">Если полином выходит за [0, 1]
+                            <select id="disturbance-scaling">
+                                <option value="independent">Ограничить каждый отдельно</option>
+                                <option value="shared">Общая нормировка (прежняя)</option>
+                            </select>
+                        </label>
                         <button class="secondary-button" type="button" id="reset-disturbances">Сбросить</button>
                     </div>
                 </div>
@@ -120,6 +126,7 @@
                     <span id="disturbance-profile-formula" hidden>ζᵢ(t) = Lᵢ + (Uᵢ − Lᵢ) · gᵢ(s(t))</span>
                 </div>
                 <ul id="disturbance-polynomials" class="polynomials"></ul>
+                <p id="scaling-note"></p>
                 <div id="disturbance-profile-editor" hidden>
                     <div class="table-scroll">
                         <table class="input-table disturbance-table">
@@ -155,6 +162,8 @@
                     <output id="state-time" for="state-index"></output>
                     <input type="range" id="state-index" aria-label="Время" min="0" max="0" value="0" step="1" disabled>
                     <div class="time-points" id="time-points"></div>
+                    <div id="state-disturbances"></div>
+                    <div id="state-stale" hidden>Показан предыдущий расчёт. Нажмите «Рассчитать».</div>
                 </div>
                 <div class="state-layout">
                     <div>
@@ -167,6 +176,7 @@
                             </label>
                             <label>Шкала
                                 <select id="radar-scale">
+                                    <option value="auto">Авто</option>
                                     <option value="fixed">От 0 до 1</option>
                                     <option value="adaptive">Адаптивная</option>
                                     <option value="absolute">От 0 до 1 с расширением</option>

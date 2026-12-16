@@ -196,6 +196,10 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
 }
 .time-control { display: grid; gap: .35rem; margin-bottom: 1rem; }
 .time-control output { color: var(--accent-dark); font-weight: 650; }
+#state-disturbances { font-size: .9rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+#state-stale { color: #92400e; font-weight: 600; }
+.disturbance-editor-actions { min-width: 0; }
+.disturbance-editor-actions label { max-width: 100%; }
 .time-points { display: flex; flex-wrap: wrap; gap: .35rem; }
 .time-points button[aria-pressed="true"] { background: var(--tint); border-color: #c9c0ff; }
 .state-table td, .state-table th:not(:first-child) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }

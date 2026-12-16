@@ -37,6 +37,144 @@ test('Нумерация функций и нестандартные аргум
     assert.deepEqual([...FIXED_FUNCTIONS], [1, 16, 67, 104]);
 });
 
+// Независимая запись правых частей по формулам Word. Здесь нет обхода EQUATIONS
+// и не используются функции вычисления полиномов, производных или шагов RK4 из приложения.
+function referenceRate(state, time, config) {
+    const { coefficients, disturbancePolynomials, normalizers } = config;
+    const poly = ([a, b, c, d], x) => a * x ** 3 + b * x ** 2 + c * x + d;
+    const [a, b, c, d, e] = disturbancePolynomials.map(row => Math.min(1, Math.max(0, poly(row, time))));
+    const total = a + b + c + d + e;
+    const all = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+    const product = (start, ids = all) => ids.reduce((value, id, i) =>
+        value * poly(coefficients[start + i], state[id - 1]), 1);
+    const reliability = product(43, [1, 2, 3, 4]) * product(49, [7, 8, 9, 10, 11, 12, 13, 1]);
+    return [
+        product(1) * (a + b + c) - d - e,
+        product(15) * (a + b + c + d) - e,
+        product(29) * (a + b + c + d) - e,
+        reliability * e - (a + b + c + d + product(47, [5, 6])),
+        product(57, [4, 6, 9, 10, 13]) * (a + b + d + e) - e,
+        product(62) * (a + b) - e,
+        product(76, [2, 4, 14]) - e,
+        product(76, [1, 2, 3, 4, 6, 9, 10]) * (a + b + c) - a - b,
+        product(83, [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14]) * (d + e) - a - b - c,
+        product(95, all.slice(0, 12)) * (a + b) / normalizers[9] - product(107, [13, 14]) * c,
+        product(109, [1, 2, 3, 4, 8, 10, 12, 13, 14]) / normalizers[10] - product(118, [5, 6]) * total,
+        product(120, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14]) * (a + d + e) - c,
+        product(133, [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14]) - product(146, [9]) * total,
+        product(147, [5, 7, 11, 13]) - total
+    ].map((value, index) => index === 9 || index === 10 ? value : value / normalizers[index]);
+}
+
+// Метод Дормана — Принса пятого порядка на отдельной мелкой сетке.
+function referenceStep(state, time, h, config) {
+    const slopes = [];
+    function stage(...weights) {
+        return state.map((x, i) => x + h * weights.reduce((sum, w, j) => sum + w * slopes[j][i], 0));
+    }
+    const add = (fraction, ...weights) => slopes.push(referenceRate(stage(...weights), time + fraction * h, config));
+    add(0);
+    add(1 / 5, 1 / 5);
+    add(3 / 10, 3 / 40, 9 / 40);
+    add(4 / 5, 44 / 45, -56 / 15, 32 / 9);
+    add(8 / 9, 19372 / 6561, -25360 / 2187, 64448 / 6561, -212 / 729);
+    add(1, 9017 / 3168, -355 / 33, 46732 / 5247, 49 / 176, -5103 / 18656);
+    return stage(35 / 384, 0, 500 / 1113, 125 / 192, -2187 / 6784, 11 / 84);
+}
+
+test('Сверка 14 траекторий на всех шагах с независимым расчётом пятого порядка', t => {
+    const defaults = DEFAULT_DISTURBANCE_POLYNOMIALS;
+    const constant = v => Array(5).fill([0, 0, 0, v]);
+    const cubic = a => [[a, 0.15, 0, 0.02], ...defaults.slice(1)];
+    for (const disturbancePolynomials of [defaults, constant(0), constant(1), cubic(35), cubic(350)]) {
+        const config = options({
+            ...CROSSING_PRESET, coefficients: createCoefficients('calibrated'), disturbancePolynomials,
+            scaling: 'independent'
+        });
+        const { states } = simulate(config);
+        let reference = config.initial;
+        let error = 0;
+        const steps = 2000;
+        for (let i = 1; i <= steps; i++) {
+            reference = referenceStep(reference, (i - 1) / steps, 1 / steps, config);
+            if (i % 100 !== 0) continue;
+            const actual = states[i / 100];
+            error = Math.max(error, ...reference.map((value, j) => Math.abs(value - actual[j])));
+        }
+        t.diagnostic(`Первый полином [${disturbancePolynomials[0]}], максимальное отклонение ${error}`);
+        assert.ok(error < 2e-6);
+    }
+});
+
+test('Индивидуальные кубические функции и нормировки совпадают с прямой записью всех уравнений', () => {
+    const coefficients = createCoefficients().map((row, id) => FIXED_FUNCTIONS.has(id) ? row :
+        [id / 2000, (id % 7) / 80, (id % 13) / 50, 0.73 + (id % 17) / 100]);
+    const config = options({
+        coefficients, disturbancePolynomials: DEFAULT_DISTURBANCE_POLYNOMIALS,
+        normalizers: Array.from({ length: 14 }, (_, i) => 0.54 + 0.03 * i)
+    });
+    const state = Array.from({ length: 14 }, (_, i) => 0.14 + 0.05 * i);
+    for (const time of [0, 0.19, 0.63, 1]) {
+        const { evaluate } = createDisturbanceEvaluator(config);
+        const actual = derivatives(state, evaluate(time), config.normalizers, coefficients);
+        const expected = referenceRate(state, time, config);
+        expected.forEach((value, i) => closeTo(actual[i], value, 1e-12));
+    }
+});
+
+test('При сильных воздействиях шаг вывода не меняет траекторию в общих точках', () => {
+    const config = options({
+        ...CROSSING_PRESET, coefficients: createCoefficients('calibrated'), scaling: 'independent',
+        disturbancePolynomials: [35, 22, 10, 8, 70].map((a, i) => [a, ...DEFAULT_DISTURBANCE_POLYNOMIALS[i].slice(1)])
+    });
+    const fine = simulate({ ...config, outputStep: 0.01 });
+    for (const outputStep of [0.02, 0.05, 0.1]) {
+        const result = simulate({ ...config, outputStep });
+        result.states.forEach((row, step) => {
+            const index = Math.round(result.times[step] * 100);
+            row.forEach((value, i) => closeTo(value, fine.states[index][i], 1e-8));
+        });
+    }
+});
+
+test('Каждое из пяти возмущений меняет результат, остальные входы сохраняются', () => {
+    const config = options({
+        ...CROSSING_PRESET, coefficients: createCoefficients('calibrated'),
+        disturbancePolynomials: DEFAULT_DISTURBANCE_POLYNOMIALS, scaling: 'independent'
+    });
+    const baseline = simulate(config);
+    for (let index = 0; index < 5; index++) {
+        const disturbancePolynomials = config.disturbancePolynomials.map((row, i) =>
+            i === index ? [35, ...row.slice(1)] : row);
+        const result = simulate({ ...config, disturbancePolynomials });
+        assert.deepEqual(result.states[0], baseline.states[0]);
+        assert.equal(result.disturbances.at(-1)[index], 1);
+        result.disturbances.forEach((row, step) => row.forEach((value, j) => {
+            if (j !== index) assert.equal(value, baseline.disturbances[step][j]);
+        }));
+        assert.ok(result.states.at(-1).some((value, j) => Math.abs(value - baseline.states.at(-1)[j]) > 0.1));
+    }
+});
+
+test('Узкий импульс внутри шага учитывается в интеграле без изменения сетки вывода', () => {
+    // P(t) = 1 − 10⁸(t − 0,003)², площадь положительной части 4·10⁻⁴/3.
+    const disturbancePolynomials = [[0, -1e8, 6e5, -899], ...Array(4).fill([0, 0, 0, 0])];
+    const coefficients = createCoefficients().map(() => [0, 0, 0, 1]);
+    const config = options({ disturbancePolynomials, coefficients, scaling: 'independent', end: 0.01 });
+    const result = simulate(config);
+    assert.deepEqual(result.times, [0, 0.01]);
+    closeTo(result.states[1][0] - config.initial[0], 4e-4 / 3);
+});
+
+test('Автоматический масштаб различает выбросы с обеих сторон диапазона', () => {
+    const ordinary = radarScale([{ values: [0.2, 0.8] }], 'auto');
+    assert.equal(ordinary.ticks.length, 6);
+    const scale = radarScale([{ values: [-4.38, -1, 1, 2.36] }], 'auto');
+    assert.ok(scale.fraction(-4.38) < scale.fraction(-1));
+    assert.ok(scale.fraction(1) < scale.fraction(2.36));
+    assert.ok(scale.ticks.some(tick => tick.value === 0));
+});
+
 test('В модели сохранены знаки возмущений и область применения нормировки', () => {
     const constantFunctions = createCoefficients().map(() => [0, 0, 0, 1]);
     const disturbances = [0.11, 0.22, 0.33, 0.44, 0.55];

@@ -44,6 +44,7 @@ const selected = new Set([0, 1, 3, 4]);
 const coefficientRows = byId('coefficient-rows');
 const equationSelect = byId('equation-select');
 const disturbanceMode = byId('disturbance-mode');
+const disturbanceScaling = byId('disturbance-scaling');
 const profile = byId('profile');
 let baseProfile = profile.value;
 let coefficients = createCoefficients(baseProfile);
@@ -97,6 +98,7 @@ function status(text, kind = '') {
 
 function markChanged() {
     revision++;
+    byId('state-stale').hidden = !result;
     status(result ? 'Параметры изменены. Нужен пересчёт.' : 'Готово к расчёту.', 'warning');
 }
 
@@ -276,6 +278,7 @@ function readDisturbanceOptions() {
         return { disturbanceProfiles: readDisturbanceProfiles() };
     }
     return {
+        scaling: disturbanceScaling.value,
         disturbancePolynomials: disturbancePolynomialInputs.map(({ inputs }) =>
             inputs.map(input => input.valueAsNumber))
     };
@@ -401,9 +404,10 @@ function clearDisturbanceChart(message) {
     disturbances.readout.textContent = message;
 }
 
-function renderDisturbanceProfiles(start, end, evaluate) {
-    const times = Array.from({ length: 101 }, (_, index) =>
+function renderDisturbanceProfiles(start, end, { evaluate, cuts }) {
+    const samplesGrid = Array.from({ length: 101 }, (_, index) =>
         index === 100 ? end : start + (end - start) * (index / 100));
+    const times = [...new Set([...samplesGrid, ...cuts])].sort((a, b) => a - b);
     const samples = times.map(evaluate);
     disturbances.data = {
         times,
@@ -414,12 +418,25 @@ function renderDisturbanceProfiles(start, end, evaluate) {
     renderLine(disturbances);
 }
 
-function showDisturbanceScales(scales) {
+function showDisturbanceScales({ scales = [], bounds = [] } = {}) {
+    const independent = disturbanceScaling.value === 'independent';
+    const hint = byId('scaling-note');
+    hint.hidden = !bounds.length;
+    hint.textContent = independent
+        ? 'Каждый полином ограничен отдельно. Ниже 0 действует 0, выше 1 действует 1.'
+        : 'Если один полином выходит за границы, пересчитываются все пять возмущений.';
     disturbancePolynomialInputs.forEach(({ heading, name, note }, index) => {
         const scale = scales[index];
         const polynomial = `${symbol('P', index + 1)}(t)`;
-        heading.textContent = `${scale ? polynomial : name} =`;
-        note.hidden = !scale;
+        const bound = bounds[index];
+        const limited = independent && bound && (bound.lower < 0 || bound.upper > 1);
+        heading.textContent = `${scale || limited ? polynomial : name} =`;
+        note.hidden = !scale && !limited;
+        if (limited) {
+            note.textContent = `${name} = min(1, max(0, ${polynomial})). ` +
+                `Диапазон полинома от ${timeFormat.format(bound.lower)} до ${timeFormat.format(bound.upper)}.`;
+            return;
+        }
         note.textContent = scale
             ? `${name} = (${polynomial} − m) / (U − L), m = ${timeFormat.format(scale.offset)}` +
                 `, L = ${timeFormat.format(scale.lower)}, U = ${timeFormat.format(scale.upper)}`
@@ -436,7 +453,7 @@ function refreshDisturbances() {
     if (useProfiles) updateDisturbanceFormulas(options.disturbanceProfiles);
     disturbances.cursor = null;
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
-        showDisturbanceScales([]);
+        showDisturbanceScales();
         timeFormula.textContent = useProfiles ? 's(t) = (t − t₀) / (t₁ − t₀)' : 't ∈ [t₀, t₁]';
         clearDisturbanceChart('Укажите 0 ≤ t₀ < t₁.');
         return;
@@ -447,11 +464,11 @@ function refreshDisturbances() {
         ? `s(t) = (t − ${lower}) / (${upper} − ${lower})`
         : `t ∈ [${lower}; ${upper}]`;
     try {
-        const { evaluate, scales } = createDisturbanceEvaluator({ start, end, ...options });
-        showDisturbanceScales(scales);
-        renderDisturbanceProfiles(start, end, evaluate);
+        const evaluator = createDisturbanceEvaluator({ start, end, ...options });
+        showDisturbanceScales(evaluator);
+        renderDisturbanceProfiles(start, end, evaluator);
     } catch (error) {
-        showDisturbanceScales([]);
+        showDisturbanceScales();
         clearDisturbanceChart(error.message);
     }
 }
@@ -524,7 +541,7 @@ showLimits.addEventListener('change', renderRadar);
 radarMode.addEventListener('change', () => {
     const limits = radarMode.value === 'limits';
     showLimits.parentElement.hidden = limits;
-    radarScale.value = limits ? 'fixed' : 'adaptive';
+    radarScale.value = limits ? 'auto' : 'adaptive';
     if (result) configureTimePoints();
 });
 
@@ -556,6 +573,9 @@ function renderRadar() {
     const edge = radarFormat.format(scale.max);
     const clipped = radarScale.value === 'fixed' && result.states[stateIndex].some(v => v < 0 || v > 1);
     let note = scale.logarithmic ? ' Для больших значений шкала сжата.' : '';
+    if (radarScale.value === 'auto' && (scale.min < 0 || scale.max > 1)) {
+        note = ' Шкала расширена из-за выхода за [0, 1].' + note;
+    }
     if (clipped) note = ' Точки вне [0, 1] показаны на границах. Точные значения в таблице.';
     byId('state-scale-note').textContent = `Центр — ${center} · Внешняя окружность — ${edge}.${note}`;
 }
@@ -578,6 +598,11 @@ function renderLimitStatus(current) {
 function renderState() {
     const current = result.states[stateIndex];
     renderLimitStatus(current);
+    const factors = result.disturbances[stateIndex]
+        .map((value, i) => `${symbol('ζ', i + 1)} = ${radarFormat.format(value)}`)
+        .join('  ·  ');
+    const hint = stateIndex === 0 ? ' Это начальные значения. Влияние видно при t > t₀.' : '';
+    byId('state-disturbances').textContent = factors + hint;
     const initial = result.states[0];
     const timeLabel = timeFormat.format(result.times[stateIndex]);
     byId('state-time').textContent = `t = ${timeLabel}`;
@@ -591,7 +616,10 @@ function renderState() {
         const maximum = result.upperLimits[index];
         const currentText = standardFormat.format(current[index]);
         const calculated = make('td', currentText);
-        if (current[index] > maximum) {
+        if (current[index] < 0) {
+            calculated.classList.add('above-limit');
+            calculated.append(' ↓');
+        } else if (current[index] > maximum) {
             calculated.classList.add('above-limit');
             calculated.append(' ↑');
             calculated.setAttribute('aria-label', `${currentText}, выше максимума ${standardFormat.format(maximum)}`);
@@ -607,9 +635,11 @@ function renderState() {
     renderRadar();
 }
 
-function configureState() {
+function configureState(previousTime) {
     const { times } = result;
-    stateIndex = radarMode.value === 'limits' ? 0 : nearestIndex(times, times[0] + (times.at(-1) - times[0]) / 4);
+    const nearest = previousTime === undefined ? 0 : nearestIndex(times, previousTime);
+    stateIndex = nearest || times.length - 1;
+    byId('state-stale').hidden = true;
     stateSlider.max = times.length - 1;
     stateSlider.disabled = false;
     configureTimePoints();
@@ -690,9 +720,10 @@ async function runSimulation(openState = false) {
     status('Расчёт…');
     await new Promise(resolve => setTimeout(resolve, 20));
     try {
+        const previousTime = result?.times[stateIndex];
         result = simulate(readOptions());
         refreshDynamics();
-        configureState();
+        configureState(previousTime);
         if (openState) activateTab(byId('state-tab'), true);
         showResult();
     } catch (error) {
@@ -736,11 +767,13 @@ function configureDisturbanceEditor() {
     };
     const syncMode = () => {
         const useProfiles = disturbanceMode.value === 'profile';
+        byId('scaling-field').hidden = useProfiles;
         byId('disturbance-polynomials').hidden = useProfiles;
         byId('disturbance-profile-editor').hidden = !useProfiles;
         byId('disturbance-profile-formula').hidden = !useProfiles;
     };
     syncMode();
+    disturbanceScaling.addEventListener('change', onChange);
     disturbanceMode.addEventListener('change', () => {
         syncMode();
         onChange();
