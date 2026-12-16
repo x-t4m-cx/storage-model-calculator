@@ -13,6 +13,169 @@
             <h1>Показатели хранилища данных</h1>
             <output id="state-time" for="state-index"></output>
         </header>
+        <details id="settings">
+            <summary>Параметры моделирования</summary>
+            <div class="run-bar">
+                <p id="run-status" role="status"></p>
+                <button class="primary" type="button" id="run">Рассчитать</button>
+            </div>
+            <details id="parameters" open>
+                <summary>Начальные значения, пределы и время</summary>
+                <div class="parameters-layout">
+                    <article class="card">
+                        <div class="card-heading">
+                            <h2>Начальное состояние</h2>
+                            <label class="field preset">
+                                Сценарий и пределы
+                                <select id="preset">
+                                    <option value="custom" disabled>Ручной ввод</option>
+                                </select>
+                            </label>
+                        </div>
+                        <label class="field">Набор коэффициентов функций влияния
+                            <select id="profile">
+                                <option value="calibrated">Калиброванный · демо</option>
+                                <option value="original">Исходный · демо</option>
+                                <option value="generated" disabled>Подобранные кубические функции</option>
+                                <option value="edited" disabled>Ручная настройка функций</option>
+                            </select>
+                        </label>
+                        <div class="table-scroll">
+                            <table class="input-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Показатель</th>
+                                        <th scope="col">Xᵢ(t₀)<br>[0, 1]</th>
+                                        <th scope="col">Максимум<br>Xᵢ<sup>max</sup></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="initial-rows"></tbody>
+                            </table>
+                        </div>
+                    </article>
+                    <aside class="settings">
+                        <div class="card">
+                            <h2>Интервал расчёта</h2>
+                            <div class="time-fields">
+                                <label class="field">Начало t₀<input id="start" type="number" min="0" step="any" value="0"></label>
+                                <label class="field">Конец t₁<input id="end" type="number" min="0" step="any" value="1"></label>
+                                <label class="field">Шаг вывода
+                                    <select id="step">
+                                        <option value="0.1">0,10</option>
+                                        <option value="0.05" selected>0,05</option>
+                                        <option value="0.02">0,02</option>
+                                        <option value="0.01">0,01</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <p>Исходные значения и незаданные в Word коэффициенты — демонстрационные.</p>
+                        </div>
+                    </aside>
+                </div>
+            </details>
+            <details id="disturbances">
+                <summary>Возмущения</summary>
+                <article class="card">
+                    <div class="card-heading">
+                        <div><h2>Возмущения</h2><p>Значения ζᵢ от 0 до 1.</p></div>
+                        <div class="disturbance-editor-actions">
+                            <label class="field">Способ задания
+                                <select id="disturbance-mode">
+                                    <option value="polynomial">Полиномы</option>
+                                    <option value="profile">Готовые профили</option>
+                                </select>
+                            </label>
+                            <label class="field" id="scaling-field">Если полином выходит за [0, 1]
+                                <select id="disturbance-scaling">
+                                    <option value="independent">Ограничить каждый отдельно</option>
+                                    <option value="shared">Общая нормировка (прежняя)</option>
+                                </select>
+                            </label>
+                            <button class="secondary-button" type="button" id="reset-disturbances">Сбросить</button>
+                        </div>
+                    </div>
+                    <div class="equation disturbance-equation" aria-label="Общая формула возмущений">
+                        <span id="disturbance-time-formula">t ∈ [t₀, t₁]</span>
+                        <span id="disturbance-profile-formula" hidden>ζᵢ(t) = Lᵢ + (Uᵢ − Lᵢ) · gᵢ(s(t))</span>
+                    </div>
+                    <ul id="disturbance-polynomials" class="polynomials"></ul>
+                    <p id="scaling-note"></p>
+                    <div id="disturbance-profile-editor" hidden>
+                        <div class="table-scroll">
+                            <table class="input-table disturbance-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Фактор и формула ζᵢ(t)</th>
+                                        <th scope="col">Нижняя граница Lᵢ</th>
+                                        <th scope="col">Верхняя граница Uᵢ</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="disturbance-rows"></tbody>
+                            </table>
+                        </div>
+                        <details class="disturbance-scale">
+                            <summary>Преобразование словесной оценки</summary>
+                            <p>Для нечёткой оценки с границами a, c и пиком b числовое значение равно (a + b + c) / 3.</p>
+                        </details>
+                    </div>
+                    <div class="disturbance-chart-controls">
+                        <div id="disturbance-series" role="group" aria-label="Линии графика возмущений"></div>
+                        <label><input id="disturbance-zoom" type="checkbox"> Приблизить по Y</label>
+                    </div>
+                    <div class="chart-wrap disturbance-chart-wrap">
+                        <canvas id="disturbance-chart" role="img" aria-label="График возмущений ζ₁–ζ₅ с масштабом по данным"></canvas>
+                    </div>
+                    <p class="chart-readout" id="disturbance-readout"></p>
+                </article>
+            </details>
+            <details id="model">
+                <summary>Коэффициенты функций</summary>
+                <article class="card">
+                    <div class="card-heading">
+                        <h2>Функции влияния</h2>
+                        <label class="field">Уравнение<select id="equation-select"></select></label>
+                    </div>
+                    <div id="equation-text" class="equation" aria-live="polite"></div>
+                    <p id="equation-note" hidden></p>
+                    <div class="coefficient-tools">
+                        <button class="secondary-button" type="button" id="reset-equation">Сбросить функции уравнения</button>
+                        <button class="secondary-button" type="button" id="reset-coefficients">Сбросить все функции</button>
+                    </div>
+                    <div class="coefficient-tools">
+                        <label class="field">Цель подбора кубических функций
+                            <select id="generation-goal">
+                                <option value="stable">В пределах на всех шагах</option>
+                                <option value="crossing">Превышение к концу интервала</option>
+                            </select>
+                        </label>
+                        <button class="secondary-button" type="button" id="randomize-coefficients">
+                            Подобрать и рассчитать
+                        </button>
+                    </div>
+                    <p id="generation-status" role="status">При успешном подборе изменятся все редактируемые функции.</p>
+                    <ul id="coefficient-rows" class="polynomials"></ul>
+                </article>
+            </details>
+            <details id="dynamics">
+                <summary>Графики динамики</summary>
+                <article class="card">
+                    <div class="card-heading">
+                        <h2>Динамика показателей</h2>
+                        <button class="secondary-button" type="button" id="toggle-series">Снять выбор</button>
+                    </div>
+                    <div class="dynamics-layout">
+                        <div class="chart-stack">
+                            <div class="chart-wrap dynamics-chart-wrap">
+                                <canvas id="dynamics-chart" role="img" aria-label="График динамики с подписями показателей у линий"></canvas>
+                            </div>
+                            <p class="chart-readout" id="dynamics-readout"></p>
+                        </div>
+                        <fieldset class="series"><legend>Показатели</legend><div id="series-list"></div></fieldset>
+                    </div>
+                </article>
+            </details>
+        </details>
+        <p id="state-stale" hidden role="alert"></p>
         <div id="time-control" hidden>
             <input id="state-index" type="range" min="0" step="1" aria-label="Время моделирования">
             <div id="time-points" role="group" aria-label="Контрольные моменты времени"></div>
@@ -28,6 +191,7 @@
                 <div class="chart">
                     <canvas id="state-chart" role="img" aria-label="Сравнение 14 показателей с максимумами"></canvas>
                 </div>
+                <p id="scale-note" hidden></p>
             </figure>
             <table aria-label="Текущие значения и максимумы">
                 <thead>
