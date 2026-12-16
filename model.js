@@ -143,9 +143,38 @@ export const FIXED_FUNCTIONS = new Set([1, 16, 67, 104]);
 export const FUNCTION_COUNT = 150;
 export const COEFFICIENTS = [3, 2, 1, 0];
 
-export function defaultCoefficients(id) {
+// Последний номер функции в группе, наклон и свободный член, по порядку f₁…f₁₅₀.
+const CALIBRATION = [
+    [14, 0.02, 0.84],
+    [28, 0.02, 0.97],
+    [42, 0.04, 0.90],
+    [46, 0.02, 0.98],
+    [48, 0.10, 0.14],
+    [56, 0.02, 0.98],
+    [61, 0.04, 0.85],
+    [75, 0.02, 0.93],
+    [78, 0.10, 0.61],
+    [82, 0.10, 0.85],
+    [94, 0.03, 0.91],
+    [106, 0.02, 0.96],
+    [108, 0.10, 0.42],
+    [117, 0.04, 0.68],
+    [119, 0.10, 0.56],
+    [132, 0.02, 0.95],
+    [143, 0.02, 0.94],
+    [144, -2, 2],
+    [145, 0.02, 0.94],
+    [146, 0.10, 0.32],
+    [150, 0.10, 0.60]
+];
+
+export function defaultCoefficients(id, profile = 'original') {
     if (FIXED_FUNCTIONS.has(id)) {
         return [0, 0, 0, 1];
+    }
+    if (profile === 'calibrated') {
+        const [, slope, constant] = CALIBRATION.find(([last]) => id <= last);
+        return [0, 0, slope, constant];
     }
     // Демонстрационные настройки положительных вкладов в качество и доступность.
     if (id >= 15 && id <= 28) {
@@ -160,11 +189,13 @@ export function defaultCoefficients(id) {
     return [0, 0, 0.15, 0.38];
 }
 
-export function createCoefficients() {
-    return Array.from({ length: FUNCTION_COUNT + 1 }, (_, id) => defaultCoefficients(id));
+export function createCoefficients(profile) {
+    return Array.from({ length: FUNCTION_COUNT + 1 }, (_, id) => defaultCoefficients(id, profile));
 }
 
 const BASE = [0.64, 0.68, 0.73, 0.69, 0.76, 0.59, 0.61, 0.67, 0.63, 0.65, 0.60, 0.71, 0.66, 0.62];
+
+export const UNIFORM_PRESET = { name: 'Равный старт · 0,5', initial: INDICATORS.map(() => 0.5) };
 
 export const PRESETS = [
     { name: 'Базовый', initial: BASE },
@@ -183,7 +214,8 @@ export const PRESETS = [
     {
         name: 'Развитие хранилища',
         initial: [0.59, 0.63, 0.68, 0.64, 0.72, 0.56, 0.62, 0.51, 0.52, 0.66, 0.59, 0.68, 0.71, 0.60]
-    }
+    },
+    UNIFORM_PRESET
 ];
 
 export function disturbancesAt(profiles, fraction) {

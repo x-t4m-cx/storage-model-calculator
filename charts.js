@@ -243,10 +243,12 @@ function radarPath(context, count, point) {
     context.closePath();
 }
 
-function radarScale(series) {
+export function radarScale(series, mode = 'adaptive') {
     const [lowest, highest] = seriesExtent(series);
-    const min = Math.min(0, lowest);
-    const max = Math.max(1, highest);
+    const tolerance = 1e-12 * Math.max(1, Math.abs(lowest), Math.abs(highest));
+    const adaptive = mode === 'adaptive' && highest - lowest > tolerance;
+    const min = adaptive ? lowest : Math.min(0, lowest);
+    const max = adaptive ? highest : Math.max(1, highest);
     const logarithmic = Math.max(-min, max) > 3;
     const transform = logarithmic ? Math.asinh : value => value;
     const lower = transform(min);
@@ -258,69 +260,92 @@ function radarScale(series) {
         const value = logarithmic ? Math.sinh(position) : position;
         return { ratio, value: index === 4 ? max : index === 0 ? min : value };
     });
-    if (min < 0) {
+    if (min < 0 && max > 0) {
         const zero = fraction(0);
         const index = ticks.findIndex(tick => tick.ratio > 0 && tick.ratio < 1 && Math.abs(tick.ratio - zero) < 0.06);
         const tick = { ratio: zero, value: 0 };
         if (index >= 0) ticks[index] = tick;
         else ticks.push(tick);
     }
-    return { fraction, ticks, logarithmic };
+    return { fraction, ticks, logarithmic, min, max };
 }
 
-function drawRadarGrid(context, labels, position, ticks) {
-    context.textAlign = 'center';
-    context.textBaseline = 'middle';
-    context.fillStyle = LABEL_COLOR;
-    labels.forEach((label, index) => {
-        const [centerX, centerY] = position(index, 0);
-        const [x, y] = position(index, 1);
-        line(context, centerX, centerY, x, y, GRID_COLOR);
-        context.fillText(label, ...position(index, 1.14));
-    });
-    context.textAlign = 'left';
-    for (const { ratio, value } of ticks) {
-        if (ratio > 0) {
-            radarPath(context, labels.length, index => position(index, ratio));
-            context.strokeStyle = value === 0 ? AXIS_COLOR : GRID_COLOR;
-            context.stroke();
-        }
-        const [x, y] = position(0, ratio);
-        if (value === 0 && ratio > 0 && (ratio < 0.06 || ratio > 0.94)) {
-            context.textAlign = 'right';
-            context.fillText(axisLabel(value), x - 5, y + 8);
-            context.textAlign = 'left';
-        } else {
-            context.fillText(axisLabel(value), x + 5, y + 8);
-        }
-    }
-}
-
-export function drawRadar(canvas, labels, series) {
-    const drawing = surface(canvas);
-    if (!drawing) {
+function drawRadarLabel(context, label, index, layout) {
+    const { width, height, radius, position, count } = layout;
+    const [x, y] = position(index, 1);
+    line(context, width / 2, height / 2, x, y, '#d4dbe6');
+    context.fillStyle = '#203b65';
+    if (width < 560 || typeof label === 'string') {
+        context.textAlign = 'center';
+        context.fillText(label.code ?? label, ...position(index, 1 + 19 / radius));
         return;
     }
+    const right = index < count / 2;
+    const row = right ? index : count - 1 - index;
+    const step = (2 * radius + 36) / (count / 2 - 1);
+    const targetY = height / 2 - radius - 18 + row * step;
+    const targetX = width / 2 + (right ? 1 : -1) * (radius + 12);
+    line(context, x, y, targetX, targetY, '#dbe1ec');
+    context.textAlign = right ? 'left' : 'right';
+    const textX = targetX + (right ? 5 : -5);
+    const available = width / 2 - radius - 19;
+    const lines = [''];
+    for (const word of label.short.split(' ')) {
+        const next = (lines.at(-1) + ' ' + word).trim();
+        if (lines.at(-1) && context.measureText(next).width > available) lines.push(word);
+        else lines[lines.length - 1] = next;
+    }
+    lines.forEach((value, i) => {
+        const offset = (i - (lines.length - 1) / 2) * 15;
+        context.fillText(value, textX, targetY + offset, available);
+    });
+}
+
+function drawRadarGrid(context, layout, ticks) {
+    const { width, height, radius } = layout;
+    context.textAlign = 'left';
+    context.fillStyle = '#294679';
+    context.font = '11px system-ui, sans-serif';
+    for (const { ratio, value } of ticks) {
+        const distance = radius * ratio;
+        if (ratio > 0) {
+            context.beginPath();
+            context.arc(width / 2, height / 2, distance, 0, 2 * Math.PI);
+            context.strokeStyle = value === 0 ? AXIS_COLOR : '#c8d1df';
+            context.stroke();
+        }
+        const x = width / 2 + distance * 0.59;
+        const y = height / 2 - distance * 0.807;
+        const text = Math.abs(value) >= 1e5 ? axisLabel(value) : value.toLocaleString('ru-RU', {
+            maximumSignificantDigits: 6
+        });
+        context.fillText(text, x + 3, y - 6, Math.max(30, Math.min(68, width - x - 5)));
+    }
+}
+
+export function drawRadar(canvas, labels, series, mode = 'adaptive') {
+    const drawing = surface(canvas);
+    if (!drawing) return;
     const { context, width, height } = drawing;
-    const { fraction, ticks, logarithmic } = radarScale(series);
-    const radius = Math.max(1, Math.min(width, height) / 2 - 35);
+    const scale = radarScale(series, mode);
+    const horizontal = width < 560 ? width / 2 - 35 : Math.min(width * 0.29, width / 2 - 148);
+    const radius = Math.max(1, Math.min(horizontal, height / 2 - 34));
     const position = (index, fraction) => {
         const angle = 2 * Math.PI * index / labels.length - Math.PI / 2;
         return [width / 2 + fraction * radius * Math.cos(angle), height / 2 + fraction * radius * Math.sin(angle)];
     };
-    drawRadarGrid(context, labels, position, ticks);
-    series.forEach(({ values: current, color, dash = [], fill }) => {
-        radarPath(context, labels.length, index => position(index, fraction(current[index])));
-        if (fill) {
-            context.fillStyle = fill;
-            context.fill();
-        }
+    const layout = { width, height, radius, position, count: labels.length };
+    context.textBaseline = 'middle';
+    labels.forEach((label, index) => drawRadarLabel(context, label, index, layout));
+    drawRadarGrid(context, layout, scale.ticks);
+    series.forEach(({ values, color, dash = [] }) => {
+        radarPath(context, labels.length, index => position(index, scale.fraction(values[index])));
         context.strokeStyle = color;
         context.lineWidth = 2;
         context.setLineDash(dash);
         context.stroke();
     });
-    return { logarithmic };
+    return scale;
 }
 
 export function nearestIndex(sorted, value) {

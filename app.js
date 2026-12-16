@@ -1,6 +1,6 @@
 import {
     COEFFICIENTS, DEFAULT_DISTURBANCES, DEFAULT_DISTURBANCE_POLYNOMIALS, DEFAULT_UPPER_LIMITS,
-    DISTURBANCES, DISTURBANCE_LEVELS,
+    DISTURBANCES, DISTURBANCE_LEVELS, UNIFORM_PRESET,
     EQUATIONS, FIXED_FUNCTIONS, INDICATORS, PRESETS, createCoefficients, createDisturbanceEvaluator,
     defaultCoefficients, disturbanceValue, resolveDisturbanceBounds, simulate
 } from './model.js';
@@ -43,7 +43,8 @@ const selected = new Set([0, 1, 3, 4]);
 const coefficientRows = byId('coefficient-rows');
 const equationSelect = byId('equation-select');
 const disturbanceMode = byId('disturbance-mode');
-let coefficients = createCoefficients();
+const profile = byId('profile');
+let coefficients = createCoefficients(profile.value);
 let result = null;
 let stateIndex = 0;
 
@@ -99,7 +100,7 @@ function renderInitialInputs() {
     const rows = INDICATORS.map(({ id, description }, index) => {
         const name = symbol('X', id);
         const row = make('tr');
-        const initial = numberInput(PRESETS[0].initial[index], `Начальное значение ${name}`, 0, 1);
+        const initial = numberInput(UNIFORM_PRESET.initial[index], `Начальное значение ${name}`, 0, 1);
         const upperLimit = numberInput(DEFAULT_UPPER_LIMITS[index], `Максимум ${name}`, 0, 1);
         initial.addEventListener('input', () => { byId('preset').value = 'custom'; });
         row.append(rowHeading(name, description), inputCell(initial), inputCell(upperLimit));
@@ -108,7 +109,7 @@ function renderInitialInputs() {
     });
     const choice = byId('preset');
     PRESETS.forEach(({ name }, index) => choice.append(option(index, `Демо · ${name}`)));
-    choice.value = '0';
+    choice.value = String(PRESETS.indexOf(UNIFORM_PRESET));
     choice.addEventListener('change', () => {
         const preset = PRESETS[Number(choice.value)];
         rows.forEach(({ initial }, index) => { initial.value = preset.initial[index]; });
@@ -286,15 +287,18 @@ function exploreCoefficients(action) {
 }
 
 function configureEquations() {
+    profile.addEventListener('change', () => exploreCoefficients(() => {
+        coefficients = createCoefficients(profile.value);
+    }));
     INDICATORS.forEach(({ id, short }) => equationSelect.append(option(id, `${symbol('X', id)} · ${short}`)));
     equationSelect.addEventListener('change', renderEquation);
     byId('reset-equation').addEventListener('click', () => exploreCoefficients(() => {
         factorsOf(EQUATIONS[Number(equationSelect.value) - 1]).forEach(({ id }) => {
-            coefficients[id] = defaultCoefficients(id);
+            coefficients[id] = defaultCoefficients(id, profile.value);
         });
     }));
     byId('reset-coefficients').addEventListener('click', () => exploreCoefficients(() => {
-        coefficients = createCoefficients();
+        coefficients = createCoefficients(profile.value);
     }));
     byId('randomize-coefficients').addEventListener('click', () => exploreCoefficients(() => {
         coefficients = coefficients.map((row, id) => {
@@ -473,18 +477,34 @@ function configureSeries() {
 }
 
 const stateSeries = [
-    { title: 'Рассчитанные', color: '#5744c4', fill: '#5744c428' },
-    { title: 'Начальные', color: '#187763', dash: [4, 3] },
-    { title: 'Максимум', color: '#996017', dash: [7, 4] }
+    { title: 'Начальные значения', color: '#111' },
+    { title: 'Текущие значения', color: '#111', dash: [9, 5] },
+    { title: 'Максимум', color: '#996017', dash: [3, 4] }
 ];
-byId('state-legend').append(...stateSeries.map(({ title, color }) => legendEntry(title, color)));
+const radarScale = byId('radar-scale');
+const showLimits = byId('show-limits');
+const radarFormat = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 7 });
+radarScale.addEventListener('change', renderRadar);
+showLimits.addEventListener('change', renderRadar);
 
 function renderRadar() {
     if (!result) return;
-    const values = [result.states[stateIndex], result.states[0], result.upperLimits];
-    const series = stateSeries.map((style, index) => ({ ...style, values: values[index] }));
-    const scale = drawRadar(stateCanvas, INDICATORS.map(({ id }) => symbol('X', id)), series);
-    byId('state-scale-note').hidden = !scale?.logarithmic;
+    const values = [result.states[0], result.states[stateIndex]];
+    if (showLimits.checked) values.push(result.upperLimits);
+    const series = values.map((row, index) => ({ ...stateSeries[index], values: row }));
+    const labels = INDICATORS.map(({ id, short }) => ({ code: symbol('X', id), short }));
+    const scale = drawRadar(stateCanvas, labels, series, radarScale.value);
+    if (!scale) return;
+    byId('state-legend').replaceChildren(...series.map(({ title, color, dash }) => {
+        const entry = make('span', title);
+        entry.style.setProperty('--line-color', color);
+        entry.style.setProperty('--line-style', dash ? 'dashed' : 'solid');
+        return entry;
+    }));
+    const center = radarFormat.format(scale.min);
+    const edge = radarFormat.format(scale.max);
+    const note = scale.logarithmic ? ' Для больших значений шкала сжата.' : '';
+    byId('state-scale-note').textContent = `Центр — ${center} · Внешняя окружность — ${edge}.${note}`;
 }
 
 function renderState() {
@@ -520,7 +540,7 @@ function renderState() {
 
 function configureState() {
     const { times } = result;
-    stateIndex = 0;
+    stateIndex = Math.max(1, nearestIndex(times, times[0] + (times.at(-1) - times[0]) / 4));
     stateSlider.max = times.length - 1;
     stateSlider.disabled = false;
     const indices = new Set([0, 0.25, 0.5, 0.75, 1].map(fraction =>

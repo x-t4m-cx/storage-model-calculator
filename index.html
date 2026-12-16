@@ -41,6 +41,12 @@
                             </select>
                         </label>
                     </div>
+                    <label class="field">Набор коэффициентов функций влияния
+                        <select id="profile">
+                            <option value="calibrated">Калиброванный · демо</option>
+                            <option value="original">Исходный · демо</option>
+                        </select>
+                    </label>
                     <div class="table-scroll">
                         <table class="input-table">
                             <thead>
@@ -150,13 +156,20 @@
                 </div>
                 <div class="state-layout">
                     <div>
-                        <div class="legend" id="state-legend" aria-label="Обозначения диаграммы"></div>
-                        <p id="state-scale-note" hidden>Радиальная шкала сжата для больших значений. Числа на шкале и в таблице фактические.</p>
-                        <div class="chart-wrap">
-                            <canvas id="state-chart" role="img"
-                                aria-label="Рассчитанные, начальные и максимальные значения 14 показателей">
-                            </canvas>
+                        <div class="radar-options">
+                            <label>Шкала
+                                <select id="radar-scale">
+                                    <option value="adaptive">Адаптивная</option>
+                                    <option value="absolute">От 0 до 1 с расширением</option>
+                                </select>
+                            </label>
+                            <label><input id="show-limits" type="checkbox"> Показать максимумы</label>
                         </div>
+                        <div class="legend" id="state-legend" aria-label="Обозначения диаграммы"></div>
+                        <div class="chart-wrap radar-wrap">
+                            <canvas id="state-chart" role="img" aria-label="Состояние 14 показателей"></canvas>
+                        </div>
+                        <p id="state-scale-note"></p>
                     </div>
                     <div class="table-scroll">
                         <table class="state-table">

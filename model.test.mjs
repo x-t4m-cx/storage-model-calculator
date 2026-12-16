@@ -3,9 +3,9 @@ import test from 'node:test';
 import {
     DEFAULT_DISTURBANCES, DEFAULT_DISTURBANCE_POLYNOMIALS, DEFAULT_UPPER_LIMITS, EQUATIONS, FIXED_FUNCTIONS, PRESETS,
     createCoefficients, createDisturbanceEvaluator, derivatives, disturbanceValue, disturbancesAt,
-    resolveDisturbanceProfiles, simulate
+    resolveDisturbanceProfiles, simulate, UNIFORM_PRESET
 } from './model.js';
-import { drawLineChart, drawRadar, nearestIndex } from './charts.js';
+import { drawLineChart, drawRadar, nearestIndex, radarScale } from './charts.js';
 
 function options(overrides = {}) {
     return {
@@ -204,11 +204,43 @@ test('Решатель уменьшает шаг для быстрого зат�
     closeTo(result.states.at(-1)[12], result.states[0][12] * Math.exp(-10), 1e-8);
 });
 
+test('Адаптивная шкала учитывает только видимые контуры и сохраняет исходные числа', () => {
+    const series = [{ values: [0.5, 0.5] }, { values: [0.6, 0.4] }];
+    const adaptive = radarScale(series);
+    closeTo(adaptive.fraction(0.4), 0);
+    closeTo(adaptive.fraction(0.5), 0.5);
+    closeTo(adaptive.fraction(0.6), 1);
+    closeTo(radarScale(series, 'absolute').fraction(0.4), 0.4);
+    closeTo(radarScale(series.slice(0, 1)).fraction(0.5), 0.5);
+    assert.equal(radarScale([...series, { values: [0.9, 0.8] }]).max, 0.9);
+    assert.deepEqual(series[1].values, [0.6, 0.4]);
+});
+
+test('Калибровка сохраняет фиксированные функции и диапазон для обоих режимов возмущений', () => {
+    const coefficients = createCoefficients('calibrated');
+    for (const id of FIXED_FUNCTIONS) assert.deepEqual(coefficients[id], [0, 0, 0, 1]);
+    assert.deepEqual(UNIFORM_PRESET.initial, Array(14).fill(0.5));
+    for (const { initial, name } of PRESETS) {
+        for (const disturbancePolynomials of [undefined, DEFAULT_DISTURBANCE_POLYNOMIALS]) {
+            const config = options({ initial, coefficients, disturbancePolynomials, outputStep: 0.01 });
+            const { states } = simulate(config);
+            assert.ok(states.flat().every(value => value >= 0 && value <= 1), name);
+            if (initial !== UNIFORM_PRESET.initial) continue;
+            for (const index of [25, 50, 75, 100]) {
+                const row = states[index];
+                assert.ok(row.filter(value => value > 0.5).length >= 5);
+                assert.ok(row.filter(value => value < 0.5).length >= 5);
+                assert.ok(Math.max(...row) - Math.min(...row) > 0.12);
+            }
+        }
+    }
+});
+
 test('Лепестковая диаграмма использует фактические знаки и конечные координаты при выбросах', () => {
     const texts = [];
     const points = [];
     const context = {
-        setTransform() {}, beginPath() {}, closePath() {}, stroke() {}, fill() {}, setLineDash() {},
+        setTransform() {}, beginPath() {}, closePath() {}, stroke() {}, arc() {}, setLineDash() {},
         fillText(text) { texts.push(text); },
         moveTo(...point) { points.push(point); },
         lineTo(...point) { points.push(point); }
