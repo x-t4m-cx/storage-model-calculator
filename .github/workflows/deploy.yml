@@ -38,7 +38,7 @@ jobs:
             - name: Prepare site files
               run: |
                   mkdir -p _site
-                  cp index.html styles.css app.js model.js charts.js .nojekyll _site/
+                  cp index.html styles.css app.js model.js charts.js generator.js .nojekyll _site/
                   cp -R assets _site/
 
             - name: Configure GitHub Pages

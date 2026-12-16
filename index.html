@@ -35,7 +35,7 @@
                     <div class="card-heading">
                         <h2>Начальное состояние</h2>
                         <label class="field preset">
-                            Сценарий
+                            Сценарий и пределы
                             <select id="preset">
                                 <option value="custom" disabled>Ручной ввод</option>
                             </select>
@@ -45,6 +45,8 @@
                         <select id="profile">
                             <option value="calibrated">Калиброванный · демо</option>
                             <option value="original">Исходный · демо</option>
+                            <option value="generated" disabled>Подобранные кубические функции</option>
+                            <option value="edited" disabled>Ручная настройка функций</option>
                         </select>
                     </label>
                     <div class="table-scroll">
@@ -157,14 +159,22 @@
                 <div class="state-layout">
                     <div>
                         <div class="radar-options">
+                            <label>Сравнение
+                                <select id="radar-mode">
+                                    <option value="limits">С пределами</option>
+                                    <option value="initial">С началом</option>
+                                </select>
+                            </label>
                             <label>Шкала
                                 <select id="radar-scale">
+                                    <option value="fixed">От 0 до 1</option>
                                     <option value="adaptive">Адаптивная</option>
                                     <option value="absolute">От 0 до 1 с расширением</option>
                                 </select>
                             </label>
-                            <label><input id="show-limits" type="checkbox"> Показать максимумы</label>
+                            <label hidden><input id="show-limits" type="checkbox"> Показать максимумы</label>
                         </div>
+                        <div id="state-status" role="status"></div>
                         <div class="legend" id="state-legend" aria-label="Обозначения диаграммы"></div>
                         <div class="chart-wrap radar-wrap">
                             <canvas id="state-chart" role="img" aria-label="Состояние 14 показателей"></canvas>
@@ -200,8 +210,19 @@
                 <div class="coefficient-tools">
                     <button class="secondary-button" type="button" id="reset-equation">Сбросить функции уравнения</button>
                     <button class="secondary-button" type="button" id="reset-coefficients">Сбросить все функции</button>
-                    <button class="secondary-button" type="button" id="randomize-coefficients">Демо-коэффициенты</button>
                 </div>
+                <div class="coefficient-tools">
+                    <label class="field">Цель подбора кубических функций
+                        <select id="generation-goal">
+                            <option value="stable">В пределах на всех шагах</option>
+                            <option value="crossing">Превышение к концу интервала</option>
+                        </select>
+                    </label>
+                    <button class="secondary-button" type="button" id="randomize-coefficients">
+                        Подобрать и рассчитать
+                    </button>
+                </div>
+                <p id="generation-status" role="status">При успешном подборе изменятся все редактируемые функции.</p>
                 <ul id="coefficient-rows" class="polynomials"></ul>
             </article>
             <article class="card source-graph">

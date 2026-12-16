@@ -197,6 +197,19 @@ const BASE = [0.64, 0.68, 0.73, 0.69, 0.76, 0.59, 0.61, 0.67, 0.63, 0.65, 0.60, 
 
 export const UNIFORM_PRESET = { name: 'Равный старт · 0,5', initial: INDICATORS.map(() => 0.5) };
 
+// Оба эксперимента используют один набор пределов.
+const DEMO_LIMITS = DEFAULT_UPPER_LIMITS.map((limit, index) => index === 12 ? 0.80 : limit);
+export const STABLE_PRESET = {
+    name: 'Стабильное функционирование',
+    initial: [0.78, 0.44, 0.69, 0.52, 0.62, 0.34, 0.26, 0.56, 0.39, 0.29, 0.72, 0.48, 0.23, 0.47],
+    upperLimits: DEMO_LIMITS
+};
+export const CROSSING_PRESET = {
+    name: 'Выход за пределы',
+    initial: [0.78, 0.67, 0.69, 0.52, 0.62, 0.34, 0.51, 0.56, 0.39, 0.59, 0.72, 0.48, 0.23, 0.47],
+    upperLimits: DEMO_LIMITS
+};
+
 export const PRESETS = [
     { name: 'Базовый', initial: BASE },
     {
@@ -215,7 +228,9 @@ export const PRESETS = [
         name: 'Развитие хранилища',
         initial: [0.59, 0.63, 0.68, 0.64, 0.72, 0.56, 0.62, 0.51, 0.52, 0.66, 0.59, 0.68, 0.71, 0.60]
     },
-    UNIFORM_PRESET
+    UNIFORM_PRESET,
+    STABLE_PRESET,
+    CROSSING_PRESET
 ];
 
 export function disturbancesAt(profiles, fraction) {

@@ -244,6 +244,11 @@ function radarPath(context, count, point) {
 }
 
 export function radarScale(series, mode = 'adaptive') {
+    if (mode === 'fixed') {
+        const fraction = value => Math.max(0, Math.min(1, value));
+        const ticks = Array.from({ length: 6 }, (_, index) => ({ ratio: index / 5, value: index / 5 }));
+        return { fraction, ticks, logarithmic: false, min: 0, max: 1 };
+    }
     const [lowest, highest] = seriesExtent(series);
     const tolerance = 1e-12 * Math.max(1, Math.abs(lowest), Math.abs(highest));
     const adaptive = mode === 'adaptive' && highest - lowest > tolerance;
@@ -338,12 +343,21 @@ export function drawRadar(canvas, labels, series, mode = 'adaptive') {
     context.textBaseline = 'middle';
     labels.forEach((label, index) => drawRadarLabel(context, label, index, layout));
     drawRadarGrid(context, layout, scale.ticks);
-    series.forEach(({ values, color, dash = [] }) => {
-        radarPath(context, labels.length, index => position(index, scale.fraction(values[index])));
+    series.forEach(({ values, color, dash = [], markers }) => {
+        const point = index => position(index, scale.fraction(values[index]));
+        radarPath(context, labels.length, point);
         context.strokeStyle = color;
         context.lineWidth = 2;
         context.setLineDash(dash);
         context.stroke();
+        if (markers) {
+            context.fillStyle = color;
+            values.forEach((_, index) => {
+                context.beginPath();
+                context.arc(...point(index), 3.5, 0, 2 * Math.PI);
+                context.fill();
+            });
+        }
     });
     return scale;
 }

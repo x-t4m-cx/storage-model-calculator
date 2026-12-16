@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { generateScenario } from './generator.js';
+import { CROSSING_PRESET, STABLE_PRESET } from './model.js';
 import {
     DEFAULT_DISTURBANCES, DEFAULT_DISTURBANCE_POLYNOMIALS, DEFAULT_UPPER_LIMITS, EQUATIONS, FIXED_FUNCTIONS, PRESETS,
     createCoefficients, createDisturbanceEvaluator, derivatives, disturbanceValue, disturbancesAt,
@@ -202,6 +204,45 @@ test('Решатель уменьшает шаг для быстрого зат�
     const disturbancePolynomials = Array(5).fill([0, 0, 0, 0]);
     const result = simulate(options({ end: 0.01, coefficients, disturbancePolynomials }));
     closeTo(result.states.at(-1)[12], result.states[0][12] * Math.exp(-10), 1e-8);
+});
+
+test('На фиксированной шкале пять колец и только графические координаты ограничены единицей', () => {
+    const values = [-0.3, 0.62, 1.4];
+    const scale = radarScale([{ values }], 'fixed');
+    assert.deepEqual(scale.ticks.map(tick => tick.value), [0, 0.2, 0.4, 0.6, 0.8, 1]);
+    assert.deepEqual(values.map(scale.fraction), [0, 0.62, 1]);
+    assert.deepEqual(values, [-0.3, 0.62, 1.4]);
+});
+
+test('Демонстрационные сценарии стартуют в пределах и расходятся по ходу расчёта', () => {
+    for (const disturbancePolynomials of [undefined, DEFAULT_DISTURBANCE_POLYNOMIALS]) {
+        const coefficients = createCoefficients('calibrated');
+        const config = options({ coefficients, disturbancePolynomials, outputStep: 0.01 });
+        const stable = simulate({ ...config, ...STABLE_PRESET });
+        const crossing = simulate({ ...config, ...CROSSING_PRESET });
+        assert.deepEqual(stable.upperLimits, crossing.upperLimits);
+        const exceeded = row => row.flatMap((v, i) => v > stable.upperLimits[i] ? [i + 1] : []);
+        assert.ok(stable.states.every(row => exceeded(row).length === 0));
+        assert.deepEqual(exceeded(crossing.states[0]), []);
+        assert.deepEqual(exceeded(crossing.states.at(-1)), [2, 7, 10]);
+    }
+});
+
+test('Подбор кубических полиномов проверяет результат и сохраняет исходные параметры', async () => {
+    const config = options({ ...CROSSING_PRESET, disturbancePolynomials: DEFAULT_DISTURBANCE_POLYNOMIALS });
+    const before = structuredClone(config);
+    for (const goal of ['stable', 'crossing']) {
+        const { coefficients, result } = await generateScenario(config, goal, () => 0.5);
+        for (const id of FIXED_FUNCTIONS) assert.deepEqual(coefficients[id], [0, 0, 0, 1]);
+        assert.ok(coefficients[2][0] > 0);
+        assert.deepEqual(result, simulate({ ...config, coefficients }));
+        assert.ok(result.states.flat().every(value => value >= 0 && value <= 1));
+        const exceeded = row => row.some((value, i) => value > result.upperLimits[i]);
+        if (goal === 'stable') assert.ok(!result.states.some(exceeded));
+        else assert.ok(exceeded(result.states.at(-1)));
+    }
+    assert.deepEqual(config, before);
+    await assert.rejects(generateScenario(options({ upperLimits: Array(14).fill(0) }), 'stable'), /превышения/);
 });
 
 test('Адаптивная шкала учитывает только видимые контуры и сохраняет исходные числа', () => {

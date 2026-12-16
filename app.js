@@ -1,10 +1,11 @@
 import {
     COEFFICIENTS, DEFAULT_DISTURBANCES, DEFAULT_DISTURBANCE_POLYNOMIALS, DEFAULT_UPPER_LIMITS,
-    DISTURBANCES, DISTURBANCE_LEVELS, UNIFORM_PRESET,
+    DISTURBANCES, DISTURBANCE_LEVELS, CROSSING_PRESET,
     EQUATIONS, FIXED_FUNCTIONS, INDICATORS, PRESETS, createCoefficients, createDisturbanceEvaluator,
     defaultCoefficients, disturbanceValue, resolveDisturbanceBounds, simulate
 } from './model.js';
 import { COLORS, drawLineChart, drawRadar, nearestIndex } from './charts.js';
+import { generateScenario } from './generator.js';
 
 const byId = id => document.getElementById(id);
 const tabs = [...document.querySelectorAll('[role="tab"]')];
@@ -44,9 +45,11 @@ const coefficientRows = byId('coefficient-rows');
 const equationSelect = byId('equation-select');
 const disturbanceMode = byId('disturbance-mode');
 const profile = byId('profile');
-let coefficients = createCoefficients(profile.value);
+let baseProfile = profile.value;
+let coefficients = createCoefficients(baseProfile);
 let result = null;
 let stateIndex = 0;
+let revision = 0;
 
 function numberInput(value, label, min, max) {
     const input = make('input');
@@ -93,6 +96,7 @@ function status(text, kind = '') {
 }
 
 function markChanged() {
+    revision++;
     status(result ? 'Параметры изменены. Нужен пересчёт.' : 'Готово к расчёту.', 'warning');
 }
 
@@ -100,19 +104,24 @@ function renderInitialInputs() {
     const rows = INDICATORS.map(({ id, description }, index) => {
         const name = symbol('X', id);
         const row = make('tr');
-        const initial = numberInput(UNIFORM_PRESET.initial[index], `Начальное значение ${name}`, 0, 1);
-        const upperLimit = numberInput(DEFAULT_UPPER_LIMITS[index], `Максимум ${name}`, 0, 1);
-        initial.addEventListener('input', () => { byId('preset').value = 'custom'; });
+        const initial = numberInput(CROSSING_PRESET.initial[index], `Начальное значение ${name}`, 0, 1);
+        const upperLimit = numberInput(CROSSING_PRESET.upperLimits[index], `Максимум ${name}`, 0, 1);
+        for (const input of [initial, upperLimit]) {
+            input.addEventListener('input', () => { byId('preset').value = 'custom'; });
+        }
         row.append(rowHeading(name, description), inputCell(initial), inputCell(upperLimit));
         byId('initial-rows').append(row);
         return { initial, upperLimit };
     });
     const choice = byId('preset');
     PRESETS.forEach(({ name }, index) => choice.append(option(index, `Демо · ${name}`)));
-    choice.value = String(PRESETS.indexOf(UNIFORM_PRESET));
+    choice.value = String(PRESETS.indexOf(CROSSING_PRESET));
     choice.addEventListener('change', () => {
         const preset = PRESETS[Number(choice.value)];
-        rows.forEach(({ initial }, index) => { initial.value = preset.initial[index]; });
+        rows.forEach(({ initial, upperLimit }, index) => {
+            initial.value = preset.initial[index];
+            upperLimit.value = (preset.upperLimits ?? DEFAULT_UPPER_LIMITS)[index];
+        });
         markChanged();
     });
     return rows;
@@ -233,6 +242,7 @@ function renderPolynomial({ id, variable }) {
         row, name, argument, values: coefficients[id],
         onInput(index, value) {
             coefficients[id][index] = value;
+            profile.value = 'edited';
             markChanged();
         }
     });
@@ -288,27 +298,51 @@ function exploreCoefficients(action) {
 
 function configureEquations() {
     profile.addEventListener('change', () => exploreCoefficients(() => {
-        coefficients = createCoefficients(profile.value);
+        baseProfile = profile.value;
+        coefficients = createCoefficients(baseProfile);
+        byId('generation-status').textContent = 'При успешном подборе изменятся все редактируемые функции.';
     }));
     INDICATORS.forEach(({ id, short }) => equationSelect.append(option(id, `${symbol('X', id)} · ${short}`)));
     equationSelect.addEventListener('change', renderEquation);
     byId('reset-equation').addEventListener('click', () => exploreCoefficients(() => {
         factorsOf(EQUATIONS[Number(equationSelect.value) - 1]).forEach(({ id }) => {
-            coefficients[id] = defaultCoefficients(id, profile.value);
+            coefficients[id] = defaultCoefficients(id, baseProfile);
         });
+        if (profile.value === 'generated') profile.value = 'edited';
     }));
     byId('reset-coefficients').addEventListener('click', () => exploreCoefficients(() => {
-        coefficients = createCoefficients(profile.value);
+        profile.value = baseProfile;
+        coefficients = createCoefficients(baseProfile);
+        byId('generation-status').textContent = 'Восстановлены функции выбранного набора.';
     }));
-    byId('randomize-coefficients').addEventListener('click', () => exploreCoefficients(() => {
-        coefficients = coefficients.map((row, id) => {
-            if (id === 0 || FIXED_FUNCTIONS.has(id)) return row;
-            const slope = Math.round(Math.random() * 20) / 100;
-            const constant = Math.round((0.33 + Math.random() * 0.12) * 100) / 100;
-            return [0, 0, slope, constant];
-        });
-    }));
+    byId('randomize-coefficients').addEventListener('click', generateFunctions);
     renderEquation();
+}
+
+async function generateFunctions() {
+    const message = byId('generation-status');
+    const goal = byId('generation-goal');
+    const button = byId('randomize-coefficients');
+    const version = revision;
+    button.disabled = goal.disabled = byId('run').disabled = true;
+    message.textContent = 'Проверяем траектории…';
+    try {
+        const generated = await generateScenario(readOptions(), goal.value);
+        if (revision !== version) throw new Error('Параметры изменились. Повторите подбор.');
+        coefficients = generated.coefficients;
+        profile.value = 'generated';
+        result = generated.result;
+        renderEquation();
+        refreshDynamics();
+        configureState();
+        showResult();
+        message.textContent = `Кубические функции подобраны. Попыток — ${generated.attempt}.`;
+        activateTab(byId('state-tab'), true);
+    } catch (error) {
+        message.textContent = error.message;
+    } finally {
+        button.disabled = goal.disabled = byId('run').disabled = false;
+    }
 }
 
 function renderLine(graph) {
@@ -476,22 +510,39 @@ function configureSeries() {
     });
 }
 
-const stateSeries = [
+const initialSeries = [
     { title: 'Начальные значения', color: '#111' },
     { title: 'Текущие значения', color: '#111', dash: [9, 5] },
     { title: 'Максимум', color: '#996017', dash: [3, 4] }
 ];
 const radarScale = byId('radar-scale');
+const radarMode = byId('radar-mode');
 const showLimits = byId('show-limits');
 const radarFormat = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 7 });
 radarScale.addEventListener('change', renderRadar);
 showLimits.addEventListener('change', renderRadar);
+radarMode.addEventListener('change', () => {
+    const limits = radarMode.value === 'limits';
+    showLimits.parentElement.hidden = limits;
+    radarScale.value = limits ? 'fixed' : 'adaptive';
+    if (result) configureTimePoints();
+});
+
+function radarSeries() {
+    if (radarMode.value === 'limits') {
+        return [
+            { title: 'Предельные значения', color: '#dc2626', values: result.upperLimits, markers: true },
+            { title: 'Текущие значения', color: '#1d4ed8', values: result.states[stateIndex], markers: true }
+        ];
+    }
+    const values = [result.states[0], result.states[stateIndex]];
+    if (showLimits.checked) values.push(result.upperLimits);
+    return values.map((row, index) => ({ ...initialSeries[index], values: row }));
+}
 
 function renderRadar() {
     if (!result) return;
-    const values = [result.states[0], result.states[stateIndex]];
-    if (showLimits.checked) values.push(result.upperLimits);
-    const series = values.map((row, index) => ({ ...stateSeries[index], values: row }));
+    const series = radarSeries();
     const labels = INDICATORS.map(({ id, short }) => ({ code: symbol('X', id), short }));
     const scale = drawRadar(stateCanvas, labels, series, radarScale.value);
     if (!scale) return;
@@ -503,12 +554,30 @@ function renderRadar() {
     }));
     const center = radarFormat.format(scale.min);
     const edge = radarFormat.format(scale.max);
-    const note = scale.logarithmic ? ' Для больших значений шкала сжата.' : '';
+    const clipped = radarScale.value === 'fixed' && result.states[stateIndex].some(v => v < 0 || v > 1);
+    let note = scale.logarithmic ? ' Для больших значений шкала сжата.' : '';
+    if (clipped) note = ' Точки вне [0, 1] показаны на границах. Точные значения в таблице.';
     byId('state-scale-note').textContent = `Центр — ${center} · Внешняя окружность — ${edge}.${note}`;
+}
+
+function renderLimitStatus(current) {
+    const panel = byId('state-status');
+    const list = predicate => INDICATORS
+        .filter(({ id }) => predicate(current[id - 1], result.upperLimits[id - 1]))
+        .map(({ id }) => symbol('X', id))
+        .join(', ');
+    const exceeded = list((value, limit) => value > limit);
+    const negative = list(value => value < 0);
+    const warnings = [];
+    if (exceeded) warnings.push(`Выше максимума — ${exceeded}`);
+    if (negative) warnings.push(`Ниже нуля — ${negative}`);
+    panel.dataset.kind = warnings.length ? 'warning' : 'success';
+    panel.textContent = warnings.join(' · ') || 'Все 14 показателей в пределах';
 }
 
 function renderState() {
     const current = result.states[stateIndex];
+    renderLimitStatus(current);
     const initial = result.states[0];
     const timeLabel = timeFormat.format(result.times[stateIndex]);
     byId('state-time').textContent = `t = ${timeLabel}`;
@@ -540,10 +609,16 @@ function renderState() {
 
 function configureState() {
     const { times } = result;
-    stateIndex = Math.max(1, nearestIndex(times, times[0] + (times.at(-1) - times[0]) / 4));
+    stateIndex = radarMode.value === 'limits' ? 0 : nearestIndex(times, times[0] + (times.at(-1) - times[0]) / 4);
     stateSlider.max = times.length - 1;
     stateSlider.disabled = false;
-    const indices = new Set([0, 0.25, 0.5, 0.75, 1].map(fraction =>
+    configureTimePoints();
+}
+
+function configureTimePoints() {
+    const { times } = result;
+    const fractions = radarMode.value === 'limits' ? [0, 0.2, 0.4, 0.6, 0.8, 1] : [0, 0.25, 0.5, 0.75, 1];
+    const indices = new Set(fractions.map(fraction =>
         nearestIndex(times, times[0] + fraction * (times.at(-1) - times[0]))));
     const buttons = [...indices].map(index => {
         const button = make('button', timeFormat.format(times[index]), 'secondary-button');
@@ -609,21 +684,21 @@ function showResult() {
     }
 }
 
-async function runSimulation(openDynamics = false) {
+async function runSimulation(openState = false) {
     const button = byId('run');
-    button.disabled = true;
+    button.disabled = byId('randomize-coefficients').disabled = true;
     status('Расчёт…');
     await new Promise(resolve => setTimeout(resolve, 20));
     try {
         result = simulate(readOptions());
         refreshDynamics();
         configureState();
-        if (openDynamics) activateTab(byId('dynamics-tab'), true);
+        if (openState) activateTab(byId('state-tab'), true);
         showResult();
     } catch (error) {
         status(`${error.message}${result ? ' Динамика и состояние показывают предыдущий расчёт.' : ''}`, 'error');
     } finally {
-        button.disabled = false;
+        button.disabled = byId('randomize-coefficients').disabled = false;
     }
 }
 
