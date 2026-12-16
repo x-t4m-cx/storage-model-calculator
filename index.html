@@ -13,68 +13,97 @@
             <h1>Показатели хранилища данных</h1>
             <output id="state-time" for="state-index"></output>
         </header>
-        <details id="settings">
-            <summary>Параметры моделирования</summary>
+        <nav class="tabs" role="tablist" aria-label="Разделы калькулятора">
+            <button type="button" role="tab" id="parameters-tab"
+                aria-controls="parameters" aria-selected="false" tabindex="-1">Параметры</button>
+            <button type="button" role="tab" id="dynamics-tab"
+                aria-controls="dynamics" aria-selected="false" tabindex="-1">Динамика</button>
+            <button type="button" role="tab" id="disturbances-tab"
+                aria-controls="disturbances" aria-selected="false" tabindex="-1">Возмущения</button>
+            <button type="button" role="tab" id="state-tab"
+                aria-controls="state" aria-selected="true">Состояние</button>
+            <button type="button" role="tab" id="model-tab"
+                aria-controls="model" aria-selected="false" tabindex="-1">Уравнения и граф</button>
+        </nav>
+        <div id="settings" hidden>
             <div class="run-bar">
                 <p id="run-status" role="status"></p>
                 <button class="primary" type="button" id="run">Рассчитать</button>
             </div>
-            <details id="parameters" open>
-                <summary>Начальные значения, пределы и время</summary>
-                <div class="parameters-layout">
-                    <article class="card">
-                        <div class="card-heading">
-                            <h2>Начальное состояние</h2>
-                            <label class="field preset">
-                                Сценарий и пределы
-                                <select id="preset">
-                                    <option value="custom" disabled>Ручной ввод</option>
-                                </select>
-                            </label>
-                        </div>
-                        <label class="field">Набор коэффициентов функций влияния
-                            <select id="profile">
-                                <option value="calibrated">Калиброванный · демо</option>
-                                <option value="original">Исходный · демо</option>
-                                <option value="generated" disabled>Подобранные кубические функции</option>
-                                <option value="edited" disabled>Ручная настройка функций</option>
-                            </select>
-                        </label>
-                        <div class="table-scroll">
-                            <table class="input-table">
-                                <thead>
-                                    <tr>
-                                        <th scope="col">Показатель</th>
-                                        <th scope="col">Xᵢ(t₀)<br>[0, 1]</th>
-                                        <th scope="col">Максимум<br>Xᵢ<sup>max</sup></th>
-                                    </tr>
-                                </thead>
-                                <tbody id="initial-rows"></tbody>
-                            </table>
-                        </div>
-                    </article>
-                    <aside class="settings">
-                        <div class="card">
-                            <h2>Интервал расчёта</h2>
-                            <div class="time-fields">
-                                <label class="field">Начало t₀<input id="start" type="number" min="0" step="any" value="0"></label>
-                                <label class="field">Конец t₁<input id="end" type="number" min="0" step="any" value="1"></label>
-                                <label class="field">Шаг вывода
-                                    <select id="step">
-                                        <option value="0.1">0,10</option>
-                                        <option value="0.05" selected>0,05</option>
-                                        <option value="0.02">0,02</option>
-                                        <option value="0.01">0,01</option>
+            <section id="parameters" role="tabpanel" aria-labelledby="parameters-tab" hidden>
+                <details id="parameter-panel">
+                    <summary>Параметры моделирования</summary>
+                    <div class="parameters-layout">
+                        <article class="card">
+                            <div class="card-heading">
+                                <h2>Начальное состояние</h2>
+                                <label class="field preset">
+                                    Сценарий и пределы
+                                    <select id="preset">
+                                        <option value="custom" disabled>Ручной ввод</option>
                                     </select>
                                 </label>
                             </div>
-                            <p>Исходные значения и незаданные в Word коэффициенты — демонстрационные.</p>
+                            <label class="field">Набор коэффициентов функций влияния
+                                <select id="profile">
+                                    <option value="calibrated">Калиброванный · демо</option>
+                                    <option value="original">Исходный · демо</option>
+                                    <option value="generated" disabled>Подобранные кубические функции</option>
+                                    <option value="edited" disabled>Ручная настройка функций</option>
+                                </select>
+                            </label>
+                            <div class="table-scroll">
+                                <table class="input-table">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Показатель</th>
+                                            <th scope="col">Xᵢ(t₀)<br>[0, 1]</th>
+                                            <th scope="col">Максимум<br>Xᵢ<sup>max</sup></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="initial-rows"></tbody>
+                                </table>
+                            </div>
+                        </article>
+                        <aside class="settings">
+                            <div class="card">
+                                <h2>Интервал расчёта</h2>
+                                <div class="time-fields">
+                                    <label class="field">Начало t₀<input id="start" type="number" min="0" step="any" value="0"></label>
+                                    <label class="field">Конец t₁<input id="end" type="number" min="0" step="any" value="1"></label>
+                                    <label class="field">Шаг вывода
+                                        <select id="step">
+                                            <option value="0.1">0,10</option>
+                                            <option value="0.05" selected>0,05</option>
+                                            <option value="0.02">0,02</option>
+                                            <option value="0.01">0,01</option>
+                                        </select>
+                                    </label>
+                                </div>
+                                <p>Исходные значения и незаданные в Word коэффициенты — демонстрационные.</p>
+                            </div>
+                        </aside>
+                    </div>
+                </details>
+            </section>
+            <section id="dynamics" role="tabpanel" aria-labelledby="dynamics-tab" hidden>
+                <article class="card">
+                    <div class="card-heading">
+                        <h2>Динамика показателей</h2>
+                        <button class="secondary-button" type="button" id="toggle-series">Снять выбор</button>
+                    </div>
+                    <div class="dynamics-layout">
+                        <div class="chart-stack">
+                            <div class="chart-wrap dynamics-chart-wrap">
+                                <canvas id="dynamics-chart" role="img" aria-label="График динамики с подписями показателей у линий"></canvas>
+                            </div>
+                            <p class="chart-readout" id="dynamics-readout"></p>
                         </div>
-                    </aside>
-                </div>
-            </details>
-            <details id="disturbances">
-                <summary>Возмущения</summary>
+                        <fieldset class="series"><legend>Показатели</legend><div id="series-list"></div></fieldset>
+                    </div>
+                </article>
+            </section>
+            <section id="disturbances" role="tabpanel" aria-labelledby="disturbances-tab" hidden>
                 <article class="card">
                     <div class="card-heading">
                         <div><h2>Возмущения</h2><p>Значения ζᵢ от 0 до 1.</p></div>
@@ -127,9 +156,8 @@
                     </div>
                     <p class="chart-readout" id="disturbance-readout"></p>
                 </article>
-            </details>
-            <details id="model">
-                <summary>Коэффициенты функций</summary>
+            </section>
+            <section id="model" role="tabpanel" aria-labelledby="model-tab" hidden>
                 <article class="card">
                     <div class="card-heading">
                         <h2>Функции влияния</h2>
@@ -155,54 +183,43 @@
                     <p id="generation-status" role="status">При успешном подборе изменятся все редактируемые функции.</p>
                     <ul id="coefficient-rows" class="polynomials"></ul>
                 </article>
-            </details>
-            <details id="dynamics">
-                <summary>Графики динамики</summary>
-                <article class="card">
-                    <div class="card-heading">
-                        <h2>Динамика показателей</h2>
-                        <button class="secondary-button" type="button" id="toggle-series">Снять выбор</button>
-                    </div>
-                    <div class="dynamics-layout">
-                        <div class="chart-stack">
-                            <div class="chart-wrap dynamics-chart-wrap">
-                                <canvas id="dynamics-chart" role="img" aria-label="График динамики с подписями показателей у линий"></canvas>
-                            </div>
-                            <p class="chart-readout" id="dynamics-readout"></p>
-                        </div>
-                        <fieldset class="series"><legend>Показатели</legend><div id="series-list"></div></fieldset>
-                    </div>
+                <article class="card source-graph">
+                    <h2>Причинно-следственный граф</h2>
+                    <img src="./assets/causal-graph.png" width="800" height="728" loading="lazy"
+                        alt="Ориентированный граф из 14 показателей хранилища данных с X1 в центре">
                 </article>
-            </details>
-        </details>
-        <p id="state-stale" hidden role="alert"></p>
-        <div id="time-control" hidden>
-            <input id="state-index" type="range" min="0" step="1" aria-label="Время моделирования">
-            <div id="time-points" role="group" aria-label="Контрольные моменты времени"></div>
+            </section>
         </div>
-        <noscript>Для расчёта необходимо включить JavaScript.</noscript>
-        <p id="state-status" role="status">Выполняется расчёт…</p>
-        <section id="result" hidden aria-label="Результат моделирования">
-            <figure>
-                <figcaption>
-                    <span class="current">Текущее значение</span>
-                    <span class="limit">Максимум</span>
-                </figcaption>
-                <div class="chart">
-                    <canvas id="state-chart" role="img" aria-label="Сравнение 14 показателей с максимумами"></canvas>
-                </div>
-                <p id="scale-note" hidden></p>
-            </figure>
-            <table aria-label="Текущие значения и максимумы">
-                <thead>
-                    <tr>
-                        <th scope="col">Показатель</th>
-                        <th scope="col">Значение</th>
-                        <th scope="col">Максимум</th>
-                    </tr>
-                </thead>
-                <tbody id="state-rows"></tbody>
-            </table>
+        <p id="state-stale" hidden role="alert"></p>
+        <section id="state" role="tabpanel" aria-labelledby="state-tab">
+            <div id="time-control" hidden>
+                <input id="state-index" type="range" min="0" step="1" aria-label="Время моделирования">
+                <div id="time-points" role="group" aria-label="Контрольные моменты времени"></div>
+            </div>
+            <noscript>Для расчёта необходимо включить JavaScript.</noscript>
+            <p id="state-status" role="status">Выполняется расчёт…</p>
+            <section id="result" hidden aria-label="Результат моделирования">
+                <figure>
+                    <figcaption>
+                        <span class="current">Текущее значение</span>
+                        <span class="limit">Максимум</span>
+                    </figcaption>
+                    <div class="chart">
+                        <canvas id="state-chart" role="img" aria-label="Сравнение 14 показателей с максимумами"></canvas>
+                    </div>
+                    <p id="scale-note" hidden></p>
+                </figure>
+                <table aria-label="Текущие значения и максимумы">
+                    <thead>
+                        <tr>
+                            <th scope="col">Показатель</th>
+                            <th scope="col">Значение</th>
+                            <th scope="col">Максимум</th>
+                        </tr>
+                    </thead>
+                    <tbody id="state-rows"></tbody>
+                </table>
+            </section>
         </section>
     </main>
 </body>

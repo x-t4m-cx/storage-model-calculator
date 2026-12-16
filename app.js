@@ -341,7 +341,7 @@ async function generateFunctions() {
         renderEquation();
 
         message.textContent = `Кубические функции подобраны. Попыток — ${generated.attempt}.`;
-        byId('settings').open = false;
+        activateTab(byId('state-tab'), true);
     } catch (error) {
         message.textContent = error.message;
         if (version === revision) recalculate();
@@ -619,6 +619,40 @@ function applyResult(next) {
     showResult();
 }
 
+const tabs = document.querySelectorAll('.tabs [role="tab"]');
+
+function activateTab(target, focus = false) {
+    tabs.forEach(tab => {
+        const active = tab === target;
+        tab.setAttribute('aria-selected', active);
+        tab.tabIndex = active ? 0 : -1;
+        byId(tab.getAttribute('aria-controls')).hidden = !active;
+    });
+    const showingState = target.id === 'state-tab';
+    byId('settings').hidden = showingState;
+    byId('state-time').hidden = !showingState;
+    if (target.id === 'parameters-tab') byId('parameter-panel').open = true;
+    if (showingState && result) renderChart(currentState());
+    if (focus) target.focus();
+}
+
+function configureTabs() {
+    tabs.forEach((tab, index) => {
+        tab.addEventListener('click', () => activateTab(tab));
+        tab.addEventListener('keydown', event => {
+            const moveTo = {
+                ArrowRight: (index + 1) % tabs.length,
+                ArrowLeft: (index + tabs.length - 1) % tabs.length,
+                Home: 0,
+                End: tabs.length - 1
+            }[event.key];
+            if (moveTo === undefined) return;
+            event.preventDefault();
+            activateTab(tabs[moveTo], true);
+        });
+    });
+}
+
 function readOptions() {
     return {
         start: byId('start').valueAsNumber, end: byId('end').valueAsNumber, outputStep: Number(byId('step').value),
@@ -664,8 +698,7 @@ function configureInputs() {
     stateSlider.addEventListener('input', () => selectTime(stateSlider.valueAsNumber));
     byId('run').addEventListener('click', () => {
         if (recalculate()) {
-            byId('settings').open = false;
-            renderChart(currentState());
+            activateTab(byId('state-tab'), true);
         }
     });
 }
@@ -715,6 +748,7 @@ function configureDisturbanceEditor() {
 configureEquations();
 configureSeries();
 configureDisturbanceChart();
+configureTabs();
 configureInputs();
 for (const graph of [dynamics, disturbances]) connectLine(graph);
 const resize = new ResizeObserver(entries => {

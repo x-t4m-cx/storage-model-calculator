@@ -209,14 +209,33 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
 .swatch { display: inline-block; flex: 0 0 auto; width: .8rem; height: .25rem; border-radius: .2rem; }
 .disturbance-editor-actions { min-width: 0; }
 .disturbance-editor-actions label { max-width: 100%; }
-#settings {
-    margin: 1rem 0 .25rem;
+.tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem;
+    margin: 1rem 0;
+    padding: .3rem;
+    background: var(--background);
+    border-radius: .8rem;
+}
+.tabs button {
+    flex: 1 0 auto;
+    border: 0;
+    border-radius: .55rem;
+    padding: .55rem .75rem;
+    background: transparent;
+    color: var(--muted);
+    font-weight: 600;
+}
+.tabs button:hover { background: var(--tint); color: var(--accent-dark); }
+.tabs button[aria-selected="true"] { background: var(--accent); color: white; }
+.source-graph img { display: block; max-width: 100%; height: auto; margin: auto; }
+#parameter-panel {
     border: 1px solid var(--line);
     border-radius: .65rem;
 }
 #settings summary { padding: .7rem 1rem; color: var(--accent-dark); font-weight: 600; cursor: pointer; }
-#settings > summary { background: #f5f6fb; border-radius: .65rem; }
-#settings > details { border-top: 1px solid var(--line); }
+#parameter-panel > summary { background: #f5f6fb; border-radius: .65rem; }
 #settings .card { min-width: 0; padding: 1rem; }
 #settings .card-heading { flex-wrap: wrap; }
 #settings .field { min-width: 0; }
