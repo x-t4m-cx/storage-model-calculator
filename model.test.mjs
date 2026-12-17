@@ -241,6 +241,20 @@ test('Каждый из пяти профилей нелинеен и остаё
     assert.deepEqual(disturbancesAt(constantBounds, 0.37), Array(5).fill(0.3));
 });
 
+test('Все пять стандартных возмущений положительны при t = 0 в обоих режимах', () => {
+    for (const settings of [
+        { disturbanceProfiles: DEFAULT_DISTURBANCES },
+        { disturbancePolynomials: DEFAULT_DISTURBANCE_POLYNOMIALS }
+    ]) {
+        const { evaluate } = createDisturbanceEvaluator(settings);
+        const initial = evaluate(0);
+        assert.equal(initial.length, 5);
+        assert.ok(initial.every(value => value > 0));
+        closeTo(initial[3], 0.02);
+        closeTo(evaluate(1)[3], 0.14);
+    }
+});
+
 test('Стандартные полиномы сохраняют диапазон и разнонаправленную динамику во всех сценариях', () => {
     const disturbancePolynomials = DEFAULT_DISTURBANCE_POLYNOMIALS;
     const { evaluate } = createDisturbanceEvaluator({ disturbancePolynomials });

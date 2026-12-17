@@ -46,7 +46,7 @@ export const DISTURBANCES = [
     {
         description: 'Рост интенсивности перехода на решения Open Source при развитии хранилища данных',
         shapeFormula: '0,8 · s(t) + 0,2 · s(t)²',
-        bounds: [0, 0.12],
+        bounds: [0.02, 0.14],
         shape: time => time * (0.8 + 0.2 * time)
     },
     {
@@ -62,7 +62,7 @@ export const DEFAULT_DISTURBANCE_POLYNOMIALS = [
     [0, 0.15, 0, 0.02],
     [0.55, -0.70, 0.18, 0.10],
     [0, -0.085, 0.105, 0.01],
-    [0, 0.024, 0.096, 0],
+    [0, 0.024, 0.096, 0.02],
     [-0.4125, 0.55, -0.11, 0.066]
 ];
 
