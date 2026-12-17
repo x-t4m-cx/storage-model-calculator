@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { describeSystem } from './system.js';
 import { generateScenario } from './generator.js';
 import { CROSSING_PRESET, STABLE_PRESET } from './model.js';
 import {
@@ -570,4 +571,31 @@ test('Ось графика возмущений адаптируется к з�
     const constantLabels = printed.filter(({ x }) => x === constant.left - 8);
     assert.ok(constantLabels.length > 1);
     assert.equal(constantLabels.at(-1).text, '1');
+});
+
+test('Система подставляет начальное время, полиномы и профили всех возмущений', () => {
+    const input = options({ start: 2, end: 4, upperLimits: DEFAULT_UPPER_LIMITS });
+    input.initial[6] = 0.32;
+    input.coefficients[76] = [-1, 0, 0.5, -2];
+    const system = describeSystem(input);
+    assert.equal(system.rows.length, 14);
+    assert.equal(system.initial.length, 14);
+    assert.equal(system.initial[6], 'X₇(2) = 0,32');
+    assert.equal(system.forcing[0], 's(t) = (t − 2) / (4 − 2)');
+    assert.ok(system.rows[6].includes('(−X₂³ + 0,5 · X₂ − 2)'));
+    assert.ok(system.rows[7].includes('(−X₁³ + 0,5 · X₁ − 2)'));
+    assert.ok(system.rows[6].includes('0,02 + (0,136 − 0,02) · (sin²(π · s(t) − π/6))'));
+    assert.ok(describeSystem(input, false).rows[6].endsWith('− (ζ₅(t))'));
+});
+
+test('Система обновляет масштаб и ограничение полиномиальных возмущений', () => {
+    const input = options({
+        upperLimits: DEFAULT_UPPER_LIMITS,
+        disturbancePolynomials: Array.from({ length: 5 }, () => [0, 0, 3, -1])
+    });
+    assert.ok(describeSystem(input).rows[6].includes('(3 · t − 1 + 1) / (2 − (-1))'));
+    input.scaling = 'independent';
+    assert.ok(describeSystem(input).rows[6].includes('min(1; max(0; 3 · t − 1))'));
+    input.coefficients[76][0] = NaN;
+    assert.throws(() => describeSystem(input));
 });

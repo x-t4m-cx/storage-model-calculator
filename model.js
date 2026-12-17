@@ -391,7 +391,7 @@ function isUnitValue(value) {
     return Number.isFinite(value) && value >= 0 && value <= 1;
 }
 
-function validate({ start, end, outputStep, initial, normalizers, upperLimits, coefficients }) {
+export function validate({ start, end, outputStep, initial, normalizers, upperLimits, coefficients }) {
     if (![start, end, outputStep].every(Number.isFinite) || start < 0 || end <= start || outputStep <= 0) {
         throw new Error('Укажите 0 ≤ начало < конец и положительный шаг вывода.');
     }

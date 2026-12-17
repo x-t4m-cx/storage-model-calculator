@@ -5,7 +5,7 @@ if (!/^[a-f0-9]{40}$|^local$/.test(version)) throw new Error('Некоррект
 
 const output = '_site';
 mkdirSync(output, { recursive: true });
-for (const file of ['index.html', 'app.js', 'model.js', 'charts.js', 'generator.js', 'styles.css']) {
+for (const file of ['index.html', 'app.js', 'model.js', 'system.js', 'charts.js', 'generator.js', 'styles.css']) {
     const source = readFileSync(file, 'utf8');
     // Одинаковая версия во всех импортах, включая вложенные зависимости генератора.
     const content = source.replace(/(["'])(\.\/[\w-]+\.(?:js|css))\1/g, `$1$2?v=${version}$1`);

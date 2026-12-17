@@ -258,3 +258,31 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
     .time-fields { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
     #series-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 }
+
+#system-body {
+    font: 1.1rem/1.6 "Cambria Math", "Times New Roman", serif;
+    overflow-wrap: anywhere;
+}
+#system-body h3 { font: 600 1rem system-ui; margin: 1.2rem 0 .55rem; }
+#system-initial {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+    gap: .35rem;
+    background: var(--tint);
+    padding: .8rem;
+    border-radius: .6rem;
+}
+#system-group {
+    padding-left: 1.3rem;
+    position: relative;
+}
+#system-brace {
+    position: absolute;
+    inset: 0 auto 0 0;
+    height: 100%;
+    width: 1rem;
+    stroke: var(--accent);
+    fill: none;
+}
+#system-rows > div { padding: .7rem .45rem; }
+#system-rows > div:nth-child(odd) { background: var(--tint); }

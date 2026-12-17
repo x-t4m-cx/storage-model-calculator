@@ -24,6 +24,8 @@
                 aria-controls="state" aria-selected="true">Состояние</button>
             <button type="button" role="tab" id="model-tab"
                 aria-controls="model" aria-selected="false" tabindex="-1">Уравнения и граф</button>
+            <button type="button" role="tab" id="system-tab"
+                aria-controls="system" aria-selected="false" tabindex="-1">Система уравнений</button>
         </nav>
         <div id="settings" hidden>
             <div class="run-bar">
@@ -155,6 +157,29 @@
                         <canvas id="disturbance-chart" role="img" aria-label="График возмущений ζ₁–ζ₅ с масштабом по данным"></canvas>
                     </div>
                     <p class="chart-readout" id="disturbance-readout"></p>
+                </article>
+            </section>
+            <section id="system" role="tabpanel" aria-labelledby="system-tab" hidden>
+                <article class="card">
+                    <div class="card-heading">
+                        <h2>Система уравнений</h2>
+                        <label><input id="expand-forcing" type="checkbox" checked> Подставить ζᵢ(t) в уравнения</label>
+                    </div>
+                    <p id="system-info" role="status"></p>
+                    <div id="system-body">
+                        <h3>Начальные условия</h3>
+                        <div id="system-initial"></div>
+                        <h3>Возмущения</h3>
+                        <div id="system-forcing"></div>
+                        <h3>Дифференциальные уравнения</h3>
+                        <div id="system-group">
+                            <svg id="system-brace" viewBox="0 0 20 100" preserveAspectRatio="none" aria-hidden="true">
+                                <path d="M19 0 Q10 0 10 3 V47 Q10 50 1 50 Q10 50 10 53 V97 Q10 100 19 100"
+                                    vector-effect="non-scaling-stroke" stroke-width="2"/>
+                            </svg>
+                            <div id="system-rows"></div>
+                        </div>
+                    </div>
                 </article>
             </section>
             <section id="model" role="tabpanel" aria-labelledby="model-tab" hidden>

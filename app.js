@@ -2,17 +2,15 @@ import {
     COEFFICIENTS, DEFAULT_DISTURBANCES, DEFAULT_DISTURBANCE_POLYNOMIALS, DEFAULT_UPPER_LIMITS,
     DISTURBANCES, DISTURBANCE_LEVELS, CROSSING_PRESET,
     EQUATIONS, FIXED_FUNCTIONS, INDICATORS, PRESETS, createCoefficients, createDisturbanceEvaluator,
-    defaultCoefficients, disturbanceValue, resolveDisturbanceBounds, simulate
+    defaultCoefficients, disturbanceValue, simulate
 } from './model.js';
 import { COLORS, drawLineChart, drawRadar, nearestIndex } from './charts.js';
 import { generateScenario } from './generator.js';
+import { describeSystem, formulaNumber, profileExpression, symbol } from './system.js';
 
 const byId = id => document.getElementById(id);
 const standardFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 5 });
 const timeFormat = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 12 });
-const subscript = number => String(number).replace(/\d/g, digit => '₀₁₂₃₄₅₆₇₈₉'[Number(digit)]);
-const symbol = (name, id) => name + subscript(id);
-const formulaNumber = value => String(value).replace('.', ',');
 const make = (tag, content, className) => {
     const element = document.createElement(tag);
     if (content !== undefined) element.textContent = content;
@@ -173,10 +171,7 @@ function readDisturbanceProfiles() {
 function updateDisturbanceFormulas(assessments) {
     disturbanceInputs.forEach(({ name, shapeFormula, formula }, index) => {
         try {
-            const [minimum, maximum] = resolveDisturbanceBounds(assessments[index]);
-            const lower = formulaNumber(minimum);
-            const upper = formulaNumber(maximum);
-            const expression = minimum === maximum ? lower : `${lower} + (${upper} − ${lower}) · (${shapeFormula})`;
+            const expression = profileExpression(assessments[index], shapeFormula);
             formula.textContent = `${name}(t) = ${expression}`;
         } catch (error) {
             formula.textContent = `${name}(t) — ${error.message}`;
@@ -632,6 +627,7 @@ function activateTab(target, focus = false) {
     byId('settings').hidden = showingState;
     byId('state-time').hidden = !showingState;
     if (target.id === 'parameters-tab') byId('parameter-panel').open = true;
+    if (target.id === 'system-tab') renderSystem();
     if (showingState && result) renderChart(currentState());
     if (focus) target.focus();
 }
@@ -664,6 +660,23 @@ function readOptions() {
     };
 }
 
+function renderSystem() {
+    const body = byId('system-body');
+    const info = byId('system-info');
+    try {
+        const system = describeSystem(readOptions(), byId('expand-forcing').checked);
+        info.textContent = system.interval;
+        const fill = (id, lines) => byId(id).replaceChildren(...lines.map(line => make('div', line)));
+        fill('system-initial', system.initial);
+        fill('system-forcing', system.forcing);
+        fill('system-rows', system.rows);
+        body.hidden = false;
+    } catch (error) {
+        body.hidden = true;
+        info.textContent = error.message;
+    }
+}
+
 function showResult() {
     const outside = INDICATORS.filter(({ id }) => result.states.some(row => row[id - 1] < 0 || row[id - 1] > 1));
     const finalEfficiency = standardFormat.format(result.states.at(-1)[0]);
@@ -678,6 +691,7 @@ function showResult() {
 
 function recalculate() {
     clearTimeout(pending);
+    if (!byId('system').hidden) renderSystem();
     try {
         applyResult(simulate(readOptions()));
         return true;
@@ -692,6 +706,7 @@ function recalculate() {
 }
 
 function configureInputs() {
+    byId('expand-forcing').addEventListener('change', renderSystem);
     byId('parameters').addEventListener('input', markChanged);
     configureDisturbanceEditor();
     ['start', 'end'].forEach(id => byId(id).addEventListener('input', refreshDisturbances));
