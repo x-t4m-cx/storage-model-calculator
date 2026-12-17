@@ -234,10 +234,8 @@ export const PRESETS = [
 ];
 
 export function disturbancesAt(profiles, fraction) {
-    const time = Math.max(0, Math.min(1, fraction));
     return profiles.map(([minimum, maximum], index) => {
-        const weight = DISTURBANCES[index].shape(time);
-        return Math.max(minimum, Math.min(maximum, minimum + (maximum - minimum) * weight));
+        return minimum + (maximum - minimum) * DISTURBANCES[index].shape(fraction);
     });
 }
 
@@ -262,7 +260,7 @@ function stationaryPoints([a, b, c]) {
     return root === 0 ? [0] : [root / quadratic, constant / root];
 }
 
-function disturbancePolynomialBounds(coefficients, index, { start, end }) {
+function disturbanceExtrema(coefficients, index, { start, end }) {
     if (!Array.isArray(coefficients) || coefficients.length !== 4 || !coefficients.every(Number.isFinite)) {
         throw new Error(`Введите четыре числовых коэффициента для ζ${index + 1}.`);
     }
@@ -274,80 +272,23 @@ function disturbancePolynomialBounds(coefficients, index, { start, end }) {
     if (!values.every(Number.isFinite)) {
         throw new Error(`Значения полинома ζ${index + 1} слишком велики для численного расчёта.`);
     }
-    return { lower: Math.min(...values), upper: Math.max(...values), points };
-}
-
-// Между соседними экстремумами полином монотонен. Разделяем шаги в точках входа
-// в насыщение, иначе даже уточнение RK4 может целиком пропустить узкий импульс.
-function saturationPoints(row, points) {
-    const cuts = [];
-    for (let i = 1; i < points.length; i++) {
-        for (const level of [0, 1]) {
-            let left = points[i - 1];
-            let right = points[i];
-            const start = polynomialValue(row, left);
-            const end = polynomialValue(row, right);
-            if (level <= Math.min(start, end) || level >= Math.max(start, end)) continue;
-            for (let iteration = 0; iteration < 64; iteration++) {
-                const mid = left + (right - left) / 2;
-                if (mid === left || mid === right) break;
-                if ((polynomialValue(row, mid) < level) === (start < level)) left = mid;
-                else right = mid;
-            }
-            cuts.push(left + (right - left) / 2);
-        }
-    }
-    return cuts;
-}
-
-function scaleDisturbance(value, scale) {
-    if (scale) {
-        const { lower, upper, offset } = scale;
-        const span = upper - lower;
-        if (Number.isFinite(span)) {
-            value = (value - offset) / span;
-        } else {
-            const divisor = Math.max(-lower, upper);
-            value = (value / divisor - offset / divisor) / (upper / divisor - lower / divisor);
-        }
-    }
-    return Math.max(0, Math.min(1, value));
+    return extrema;
 }
 
 export function createDisturbanceEvaluator(options) {
-    const { start = 0, end = 1, disturbanceProfiles, disturbancePolynomials, scaling = 'shared' } = options;
+    const { start = 0, end = 1, disturbanceProfiles, disturbancePolynomials } = options;
     if (disturbancePolynomials === undefined) {
         const profiles = resolveDisturbanceProfiles(disturbanceProfiles);
         const evaluate = time => disturbancesAt(profiles, (time - start) / (end - start));
-        return { evaluate, scales: [], cuts: [] };
+        return { evaluate, cuts: [] };
     }
     if (!Array.isArray(disturbancePolynomials) || disturbancePolynomials.length !== DISTURBANCES.length) {
         throw new Error('Задайте пять полиномов возмущений.');
     }
-    const bounds = disturbancePolynomials.map((row, index) => disturbancePolynomialBounds(row, index, { start, end }));
-    const independent = scaling === 'independent';
-    const cuts = new Set();
-    bounds.forEach(({ points, lower, upper }, index) => {
-        for (const time of points.slice(1, -1)) cuts.add(time);
-        if (independent && (lower < 0 || upper > 1)) {
-            for (const time of saturationPoints(disturbancePolynomials[index], points)) cuts.add(time);
-        }
-    });
-    const scales = independent ? bounds.map(() => null) : sharedScales(bounds);
-    const evaluate = time => {
-        const boundedTime = Math.max(start, Math.min(end, time));
-        return disturbancePolynomials.map((row, index) =>
-            scaleDisturbance(polynomialValue(row, boundedTime), scales[index]));
-    };
-    return { evaluate, scales, bounds, cuts: [...cuts].sort((a, b) => a - b) };
-}
-
-function sharedScales(bounds) {
-    const lower = Math.min(0, ...bounds.map(bound => bound.lower));
-    const upper = Math.max(1, ...bounds.map(bound => bound.upper));
-    const tolerance = 16 * Number.EPSILON;
-    const needsScaling = lower < -tolerance || upper > 1 + tolerance;
-    return bounds.map(bound => needsScaling ? { lower, upper, offset: Math.min(0, bound.lower) } : null);
+    const extrema = disturbancePolynomials.flatMap((row, index) => disturbanceExtrema(row, index, { start, end }));
+    const cuts = [...new Set(extrema)].sort((left, right) => left - right);
+    const evaluate = time => disturbancePolynomials.map(row => polynomialValue(row, time));
+    return { evaluate, cuts };
 }
 
 function evaluateTerm(term, state, disturbances, coefficients) {
@@ -384,8 +325,8 @@ function rk4Step(state, time, step, rate) {
 const MAX_OUTPUTS = 10000;
 const MAX_INTERNAL_STEPS = 100000;
 const INNER_STEP = 0.01;
-const ABSOLUTE_TOLERANCE = 1e-9;
-const RELATIVE_TOLERANCE = 1e-7;
+const ABSOLUTE_TOLERANCE = 1e-11;
+const RELATIVE_TOLERANCE = 1e-9;
 
 function isUnitValue(value) {
     return Number.isFinite(value) && value >= 0 && value <= 1;

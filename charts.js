@@ -74,12 +74,12 @@ function valueTicks([min, max]) {
 function disturbanceAxis(series, zoomY) {
     const [min, max] = seriesExtent(series);
     const margin = Math.max(0.002, (max - min) * 0.08);
-    const lower = zoomY ? Math.max(0, min - margin) : 0;
-    const upper = Math.min(1, zoomY ? max + margin : Math.max(0.01, max * 1.08));
+    const lower = zoomY ? min - margin : Math.min(0, min * 1.08);
+    const upper = zoomY ? max + margin : Math.max(0.01, max * 1.08);
     const step = roundedStep((upper - lower) / 10);
     const first = Math.floor(lower / step + 1e-10);
     const last = Math.ceil(upper / step - 1e-10);
-    const ticks = Array.from({ length: last - first + 1 }, (_, index) => Math.min(1, (first + index) * step));
+    const ticks = Array.from({ length: last - first + 1 }, (_, index) => (first + index) * step);
     return { range: [ticks[0], ticks.at(-1)], ticks };
 }
 

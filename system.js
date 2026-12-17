@@ -27,19 +27,11 @@ function polynomial(row, variable) {
 
 function forcingExpressions(options) {
     const { disturbanceProfiles, disturbancePolynomials } = options;
-    const { scales } = createDisturbanceEvaluator(options);
+    createDisturbanceEvaluator(options);
     if (!disturbancePolynomials) {
         return DISTURBANCES.map(({ shapeFormula }, i) => profileExpression(disturbanceProfiles[i], shapeFormula));
     }
-    return disturbancePolynomials.map((row, i) => {
-        let value = polynomial(row, 't');
-        if (scales[i]) {
-            const { lower, upper, offset } = scales[i];
-            const shift = offset ? ' + ' + formulaNumber(-offset) : '';
-            value = `(${value}${shift}) / (${formulaNumber(upper)} − (${formulaNumber(lower)}))`;
-        }
-        return `min(1; max(0; ${value}))`;
-    });
+    return disturbancePolynomials.map(row => polynomial(row, 't'));
 }
 
 function formatTerm({ factors, disturbances }, { coefficients, forcing }) {

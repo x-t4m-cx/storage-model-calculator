@@ -40,7 +40,6 @@ const selected = new Set(INDICATORS.keys());
 const coefficientRows = byId('coefficient-rows');
 const equationSelect = byId('equation-select');
 const disturbanceMode = byId('disturbance-mode');
-const disturbanceScaling = byId('disturbance-scaling');
 const profile = byId('profile');
 let baseProfile = profile.value;
 let coefficients = createCoefficients(baseProfile);
@@ -194,12 +193,10 @@ function formatTerm({ factors, disturbances: indices }) {
 }
 
 function formula(equation) {
-    const { id, gain, losses, normalizeLoss } = equation;
+    const { id, gain, losses } = equation;
     const positive = formatTerm(gain);
     const negative = losses.map(formatTerm).join(' − ');
-    const numerator = normalizeLoss ? `[${positive} − ${negative}]` : positive;
-    const tail = normalizeLoss ? '' : ` − ${negative}`;
-    return `d${symbol('X', id)}/dt = (1 / max ${symbol('X', id)}*) · ${numerator}${tail}`;
+    return 'd' + symbol('X', id) + '/dt = ' + positive + ' − ' + negative;
 }
 
 const EQUATION_NOTES = new Map([
@@ -261,10 +258,7 @@ function renderDisturbancePolynomials() {
         const inputs = appendPolynomialTerms({
             row, name, argument, values: DEFAULT_DISTURBANCE_POLYNOMIALS[index]
         });
-        const note = make('span', undefined, 'disturbance-polynomial-label');
-        note.hidden = true;
-        row.append(note);
-        return { inputs, heading, name, note };
+        return { inputs };
     });
 }
 
@@ -275,7 +269,6 @@ function readDisturbanceOptions() {
         return { disturbanceProfiles: readDisturbanceProfiles() };
     }
     return {
-        scaling: disturbanceScaling.value,
         disturbancePolynomials: disturbancePolynomialInputs.map(({ inputs }) =>
             inputs.map(input => input.valueAsNumber))
     };
@@ -415,31 +408,6 @@ function renderDisturbanceProfiles(start, end, { evaluate, cuts }) {
     renderLine(disturbances);
 }
 
-function showDisturbanceScales({ scales = [], bounds = [] } = {}) {
-    const independent = disturbanceScaling.value === 'independent';
-    const hint = byId('scaling-note');
-    hint.hidden = !bounds.length;
-    hint.textContent = independent
-        ? 'Каждый полином ограничен отдельно. Ниже 0 действует 0, выше 1 действует 1.'
-        : 'Если один полином выходит за границы, пересчитываются все пять возмущений.';
-    disturbancePolynomialInputs.forEach(({ heading, name, note }, index) => {
-        const scale = scales[index];
-        const polynomial = `${symbol('P', index + 1)}(t)`;
-        const bound = bounds[index];
-        const limited = independent && bound && (bound.lower < 0 || bound.upper > 1);
-        heading.textContent = `${scale || limited ? polynomial : name} =`;
-        note.hidden = !scale && !limited;
-        if (limited) {
-            note.textContent = `${name} = min(1, max(0, ${polynomial})). ` +
-                `Диапазон полинома от ${timeFormat.format(bound.lower)} до ${timeFormat.format(bound.upper)}.`;
-            return;
-        }
-        note.textContent = scale
-            ? `${name} = (${polynomial} − m) / (U − L), m = ${timeFormat.format(scale.offset)}` +
-                `, L = ${timeFormat.format(scale.lower)}, U = ${timeFormat.format(scale.upper)}`
-            : '';
-    });
-}
 
 function refreshDisturbances() {
     const start = byId('start').valueAsNumber;
@@ -450,7 +418,6 @@ function refreshDisturbances() {
     if (useProfiles) updateDisturbanceFormulas(options.disturbanceProfiles);
     disturbances.cursor = null;
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
-        showDisturbanceScales();
         timeFormula.textContent = useProfiles ? 's(t) = (t − t₀) / (t₁ − t₀)' : 't ∈ [t₀, t₁]';
         clearDisturbanceChart('Укажите 0 ≤ t₀ < t₁.');
         return;
@@ -462,10 +429,8 @@ function refreshDisturbances() {
         : `t ∈ [${lower}; ${upper}]`;
     try {
         const evaluator = createDisturbanceEvaluator({ start, end, ...options });
-        showDisturbanceScales(evaluator);
         renderDisturbanceProfiles(start, end, evaluator);
     } catch (error) {
-        showDisturbanceScales();
         clearDisturbanceChart(error.message);
     }
 }
@@ -741,13 +706,11 @@ function configureDisturbanceEditor() {
     };
     const syncMode = () => {
         const useProfiles = disturbanceMode.value === 'profile';
-        byId('scaling-field').hidden = useProfiles;
         byId('disturbance-polynomials').hidden = useProfiles;
         byId('disturbance-profile-editor').hidden = !useProfiles;
         byId('disturbance-profile-formula').hidden = !useProfiles;
     };
     syncMode();
-    disturbanceScaling.addEventListener('change', onChange);
     disturbanceMode.addEventListener('change', () => {
         syncMode();
         onChange();

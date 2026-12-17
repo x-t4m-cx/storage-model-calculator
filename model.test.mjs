@@ -43,7 +43,7 @@ test('Нумерация функций и нестандартные аргум
 function referenceRate(state, time, config) {
     const { coefficients, disturbancePolynomials, normalizers } = config;
     const poly = ([a, b, c, d], x) => a * x ** 3 + b * x ** 2 + c * x + d;
-    const [a, b, c, d, e] = disturbancePolynomials.map(row => Math.min(1, Math.max(0, poly(row, time))));
+    const [a, b, c, d, e] = disturbancePolynomials.map(row => poly(row, time));
     const total = a + b + c + d + e;
     const all = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
     const product = (start, ids = all) => ids.reduce((value, id, i) =>
@@ -90,16 +90,17 @@ test('Сверка 14 траекторий на всех шагах с неза�
     for (const disturbancePolynomials of [defaults, constant(0), constant(1), cubic(35), cubic(350)]) {
         const config = options({
             ...CROSSING_PRESET, coefficients: createCoefficients('calibrated'), disturbancePolynomials,
-            scaling: 'independent'
+            end: disturbancePolynomials[0][0] === 350 ? 0.8 : 1
         });
         const { states } = simulate(config);
         let reference = config.initial;
         let error = 0;
-        const steps = 2000;
-        for (let i = 1; i <= steps; i++) {
+        const steps = 4000;
+        const stride = steps * config.outputStep;
+        for (let i = 1; i <= steps * config.end; i++) {
             reference = referenceStep(reference, (i - 1) / steps, 1 / steps, config);
-            if (i % 100 !== 0) continue;
-            const actual = states[i / 100];
+            if (i % stride !== 0) continue;
+            const actual = states[i / stride];
             error = Math.max(error, ...reference.map((value, j) => Math.abs(value - actual[j])));
         }
         t.diagnostic(`Первый полином [${disturbancePolynomials[0]}], максимальное отклонение ${error}`);
@@ -125,7 +126,7 @@ test('Индивидуальные кубические функции и нор
 
 test('При сильных воздействиях шаг вывода не меняет траекторию в общих точках', () => {
     const config = options({
-        ...CROSSING_PRESET, coefficients: createCoefficients('calibrated'), scaling: 'independent',
+        ...CROSSING_PRESET, coefficients: createCoefficients('calibrated'),
         disturbancePolynomials: [35, 22, 10, 8, 70].map((a, i) => [a, ...DEFAULT_DISTURBANCE_POLYNOMIALS[i].slice(1)])
     });
     const fine = simulate({ ...config, outputStep: 0.01 });
@@ -141,7 +142,7 @@ test('При сильных воздействиях шаг вывода не м
 test('Каждое из пяти возмущений меняет результат, остальные входы сохраняются', () => {
     const config = options({
         ...CROSSING_PRESET, coefficients: createCoefficients('calibrated'),
-        disturbancePolynomials: DEFAULT_DISTURBANCE_POLYNOMIALS, scaling: 'independent'
+        disturbancePolynomials: DEFAULT_DISTURBANCE_POLYNOMIALS
     });
     const baseline = simulate(config);
     for (let index = 0; index < 5; index++) {
@@ -149,7 +150,7 @@ test('Каждое из пяти возмущений меняет резуль�
             i === index ? [35, ...row.slice(1)] : row);
         const result = simulate({ ...config, disturbancePolynomials });
         assert.deepEqual(result.states[0], baseline.states[0]);
-        assert.equal(result.disturbances.at(-1)[index], 1);
+        closeTo(result.disturbances.at(-1)[index], disturbancePolynomials[index].reduce((a, b) => a + b));
         result.disturbances.forEach((row, step) => row.forEach((value, j) => {
             if (j !== index) assert.equal(value, baseline.disturbances[step][j]);
         }));
@@ -157,14 +158,13 @@ test('Каждое из пяти возмущений меняет резуль�
     }
 });
 
-test('Узкий импульс внутри шага учитывается в интеграле без изменения сетки вывода', () => {
-    // P(t) = 1 − 10⁸(t − 0,003)², площадь положительной части 4·10⁻⁴/3.
+test('Интеграл полинома учитывает и отрицательную часть внутри шага', () => {
     const disturbancePolynomials = [[0, -1e8, 6e5, -899], ...Array(4).fill([0, 0, 0, 0])];
     const coefficients = createCoefficients().map(() => [0, 0, 0, 1]);
-    const config = options({ disturbancePolynomials, coefficients, scaling: 'independent', end: 0.01 });
+    const config = options({ disturbancePolynomials, coefficients, end: 0.01 });
     const result = simulate(config);
     assert.deepEqual(result.times, [0, 0.01]);
-    closeTo(result.states[1][0] - config.initial[0], 4e-4 / 3);
+    closeTo(result.states[1][0] - config.initial[0], -100 / 3 + 30 - 8.99);
 });
 
 test('Автоматический масштаб различает выбросы с обеих сторон диапазона', () => {
@@ -243,8 +243,7 @@ test('Каждый из пяти профилей нелинеен и остаё
 
 test('Стандартные полиномы сохраняют диапазон и разнонаправленную динамику во всех сценариях', () => {
     const disturbancePolynomials = DEFAULT_DISTURBANCE_POLYNOMIALS;
-    const { evaluate, scales } = createDisturbanceEvaluator({ disturbancePolynomials });
-    assert.ok(scales.every(scale => scale === null));
+    const { evaluate } = createDisturbanceEvaluator({ disturbancePolynomials });
     for (const { initial, name } of PRESETS) {
         const result = simulate(options({ initial, disturbancePolynomials, outputStep: 0.01 }));
         assertDemoTrajectories(result.states, name);
@@ -285,21 +284,15 @@ test('Полином вычисляется по фактическому вре
     closeTo(result.states.at(-1)[13], result.states[0][13] + (end - start) - integral);
     assert.deepEqual(result.disturbances, result.times.map(evaluate));
     const extended = createDisturbanceEvaluator({ start, end: 3, disturbancePolynomials });
-    closeTo(extended.scales[0].upper, 1.35);
-    closeTo(extended.evaluate(3)[0], 1);
+    closeTo(extended.evaluate(3)[0], 1.35);
 });
 
-test('Для масштабирования полиномов учитываются внутренние экстремумы', () => {
+test('Внутренние экстремумы полиномов сохраняются без изменения значений', () => {
     for (const polynomial of [[0, -4, 4, 0.1], [0.1, 4, -4, 0.8]]) {
         const disturbancePolynomials = [polynomial, ...Array(4).fill([0, 0, 0, 0])];
-        const { evaluate, scales } = createDisturbanceEvaluator({ disturbancePolynomials });
-        assert.ok(scales[0]);
-        assert.equal(scales[1].lower, scales[0].lower);
-        assert.equal(scales[1].upper, scales[0].upper);
-        assert.equal(scales[1].offset, 0);
-        assert.equal(evaluate(0.5)[1], 0);
-        const values = Array.from({ length: 101 }, (_, index) => evaluate(index / 100)[0]);
-        assert.ok(values.every(value => value >= 0 && value <= 1));
+        const { evaluate, cuts } = createDisturbanceEvaluator({ disturbancePolynomials });
+        assert.equal(cuts.length, 1);
+        assert.ok(evaluate(cuts[0])[0] > 1 || evaluate(cuts[0])[0] < 0);
     }
     const disturbancePolynomials = [[0, 0, NaN, 0], ...Array(4).fill([0, 0, 0, 0])];
     assert.throws(() => createDisturbanceEvaluator({ disturbancePolynomials }), /четыре числовых коэффициента/);
@@ -309,12 +302,11 @@ test('Большие коэффициенты допускают полный р
     const cubic = [35, 22, 10, 8];
     const disturbancePolynomials = DEFAULT_DISTURBANCE_POLYNOMIALS.map((row, i) =>
         i < cubic.length ? [cubic[i], ...row.slice(1)] : row);
-    const { evaluate, scales } = createDisturbanceEvaluator({ disturbancePolynomials });
-    assert.ok(scales.every(scale => scale.upper === scales[0].upper && scale.offset === 0));
-    closeTo(evaluate(0.5)[0], (35 * 0.5 ** 3 + 0.15 * 0.5 ** 2 + 0.02) / 35.17);
+    const { evaluate } = createDisturbanceEvaluator({ disturbancePolynomials });
+    closeTo(evaluate(0.5)[0], 35 * 0.5 ** 3 + 0.15 * 0.5 ** 2 + 0.02);
     const atEnd = evaluate(1);
-    closeTo(atEnd[0], 1);
-    closeTo(atEnd[1], 21.58 / 35.17);
+    closeTo(atEnd[0], 35.17);
+    closeTo(atEnd[1], 21.58);
     assert.ok(atEnd[1] > atEnd[2] && atEnd[2] > atEnd[3] && atEnd[3] > atEnd[4]);
     const result = simulate(options({ disturbancePolynomials }));
     assert.equal(result.times.at(-1), 1);
@@ -325,8 +317,8 @@ test('Большие коэффициенты допускают полный р
 test('Отрицательный полином сохраняет нулевые и неотрицательные возмущения без сдвига', () => {
     const disturbancePolynomials = [[0, 0, 4, -2], [0, 0, 0, 0.4], ...Array(3).fill([0, 0, 0, 0])];
     const { evaluate } = createDisturbanceEvaluator({ disturbancePolynomials });
-    assert.deepEqual(evaluate(0), [0, 0.1, 0, 0, 0]);
-    assert.deepEqual(evaluate(1), [1, 0.1, 0, 0, 0]);
+    assert.deepEqual(evaluate(0), [-2, 0.4, 0, 0, 0]);
+    assert.deepEqual(evaluate(1), [2, 0.4, 0, 0, 0]);
 });
 
 test('Нулевой множитель возмущения отключает слагаемое с большими коэффициентами', () => {
@@ -520,7 +512,7 @@ test('Подписи всех 14 траекторий помещаются на 
     });
 });
 
-test('Ось графика возмущений адаптируется к значениям и не выходит за [0, 1]', () => {
+test('Ось графика возмущений адаптируется к значениям за пределами [0, 1]', () => {
     const printed = [];
     const appliedDashes = [];
     const context = {
@@ -554,8 +546,7 @@ test('Ось графика возмущений адаптируется к з�
     series[1].values[0] = 1;
     const fullScale = drawLineChart(canvas, [2, 4], series, { unitGrid: true, labelSeries: true });
     const fullLabels = printed.filter(({ x }) => x === fullScale.left - 8);
-    assert.equal(fullLabels.length, 11);
-    assert.equal(fullLabels.at(-1).text, '1');
+    assert.equal(fullLabels.at(-1).text, '1,2');
 
     printed.length = 0;
     const narrowSeries = [{ ...series[0], values: [0.163, 0.167] }];
@@ -566,11 +557,17 @@ test('Ось графика возмущений адаптируется к з�
     assert.deepEqual(narrowSeries[0].values, [0.163, 0.167]);
 
     printed.length = 0;
+    const wide = drawLineChart(canvas, [2, 4], [{ ...series[0], values: [-2, 3] }], { unitGrid: true });
+    const labels = printed.filter(({ x }) => x === wide.left - 8);
+    assert.ok(Number(labels[0].text.replace(',', '.')) <= -2);
+    assert.ok(Number(labels.at(-1).text.replace(',', '.')) >= 3);
+
+    printed.length = 0;
     const constantSeries = [{ ...series[0], values: [1, 1] }];
     const constant = drawLineChart(canvas, [2, 4], constantSeries, { unitGrid: true, zoomY: true });
     const constantLabels = printed.filter(({ x }) => x === constant.left - 8);
     assert.ok(constantLabels.length > 1);
-    assert.equal(constantLabels.at(-1).text, '1');
+    assert.equal(constantLabels.at(-1).text, '1,002');
 });
 
 test('Система подставляет начальное время, полиномы и профили всех возмущений', () => {
@@ -588,14 +585,13 @@ test('Система подставляет начальное время, по�
     assert.ok(describeSystem(input, false).rows[6].endsWith('− (ζ₅(t))'));
 });
 
-test('Система обновляет масштаб и ограничение полиномиальных возмущений', () => {
+test('Система подставляет полином возмущения напрямую', () => {
     const input = options({
         upperLimits: DEFAULT_UPPER_LIMITS,
         disturbancePolynomials: Array.from({ length: 5 }, () => [0, 0, 3, -1])
     });
-    assert.ok(describeSystem(input).rows[6].includes('(3 · t − 1 + 1) / (2 − (-1))'));
-    input.scaling = 'independent';
-    assert.ok(describeSystem(input).rows[6].includes('min(1; max(0; 3 · t − 1))'));
+    assert.equal(describeSystem(input).forcing[0], 'ζ₁(t) = 3 · t − 1');
+    assert.ok(describeSystem(input).rows[6].endsWith('− (3 · t − 1)'));
     input.coefficients[76][0] = NaN;
     assert.throws(() => describeSystem(input));
 });
